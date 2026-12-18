@@ -12,13 +12,15 @@ But what if everybody could have their own Nathan at home? What if you, too, cou
 
 That's exactly what AI Rehearsal offers you.
 
-First, pick a scenario, thanks to Precepton One and thanks to whatever this AI thing for searching online is. It's like you explain the scenario the same way as you would explain it to a friend over the phone.
+First, pick a scenario. You explain it to Mazed Percept-1 the same way as you would explain it to a friend over the phone. And thanks to Olostep, you can look up your audience online.
 
 Like, what do you dread? Who's involved? What's at stake? How does the other person act in general?
 
 And you get asked questions back until the scenario is perfect, until it matches the idea as much as it can.
 
-And then, once this is fixed, you go into the real practice mode thanks to the video feedback of Percepton One. You get it over and over again. And with Cockpot powering the intelligence in the back, you are able to practice, over and over again, whatever scenario you want and then get immediate feedback on it in the back afterwards.
+And then, once this is fixed, you go into the real practice mode. Percept-1 plays the other person. You get to do it over and over again. And with Grok Build powering the intelligence in the back, you are able to practice, over and over again, whatever scenario you want and get feedback on it afterwards.
+
+Once you finish, Grok Build writes your feedback. It can include a pause that Percept-1 heard or, if you had your camera on, a gesture it saw. You can read the feedback or have Percept-1 read it to you.
 
 And then practice again. Practice again. Try new things. What if you did it this way instead of that way?
 
@@ -57,10 +59,11 @@ The rings mean wait. Two notes mean it’s your turn. If a call drops, tap the m
 | --- | --- |
 | Python 3.12 | Runs the local server and saves scenarios and feedback as Markdown. |
 | HTML, CSS and JavaScript | Show the controls, portrait, camera preview and written feedback. |
-| Grok Build CLI | Drafts scenarios, writes feedback and answers questions. Web search is disabled. |
-| Mazed Percept-1 and LiveKit | Handle live roleplay, delivery observations and optional spoken feedback. |
-| faster-whisper | Transcribes both sides and recorded questions on your Mac. |
-| Olostep | Looks up public sources when requested. |
+| Grok Build CLI | Drafts scenarios, writes feedback after rehearsal and answers follow-up questions. Its web search is disabled. |
+| Mazed Percept-1 | Asks setup questions, plays the other person and can read feedback aloud in Derek’s voice. |
+| LiveKit | Carries live audio and optional video during rehearsal. Feedback playback uses audio only. |
+| faster-whisper (`base.en`) | Transcribes both sides of the conversation and spoken follow-up questions on your Mac. |
+| Olostep | Searches public sources about the audience you name. |
 
 ## Video feedback and search
 
