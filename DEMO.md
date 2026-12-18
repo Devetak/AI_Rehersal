@@ -10,7 +10,7 @@ Speak naturally. Local Whisper captures both sides for Grok review.
 
 Tap the **square** to save the scene. Tap **Replay** to hear the summary if needed.
 
-If the live facilitator is unavailable, tap once to record and again to send through local Whisper. You can type instead.
+You can type setup and corrections instead of speaking.
 
 **0:25 — Rehearse**
 
@@ -28,10 +28,10 @@ Tap the **square** to end roleplay and release the camera. Hear Grok’s feedbac
 
 > When I said “I should have told you right away,” what worked? How else could I say it?
 
-Tap once to record and again to send. Tap **Retry** to start the same scene in a new run with the camera on by default. Show `scenario.md` and `feedback.md` in the latest folder under `rehearsals/`.
+Tap once to record a feedback question through local Whisper and again to send it. Tap **Retry** to start the same scene in a new Percept call. Show `scenario.md` and `feedback.md` in the latest folder under `rehearsals/`.
 
 **Backup**
 
 If the network drops, open [the offline preview](tmp_2/web/index.html) from the local checkout. Press Play for three scripted investor questions. The preview uses captions and an available local voice. It does not record or score you.
 
-Setup remains camera-free. If Percept-1 is unavailable, Grok Build plays the other person one turn at a time. The camera preview stays local, with no video sent and no visual feedback. Tap the microphone to record each turn and tap again to send it through local Whisper.
+If the call drops, tap the microphone to reconnect. During roleplay, you can also tap the square for feedback on the dialogue so far.

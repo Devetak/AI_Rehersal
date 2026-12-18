@@ -103,7 +103,6 @@ button { cursor:pointer; }
   backdrop-filter:blur(12px);
 }
 .utilities .retry svg { width:15px; height:15px; }
-.preview-only { align-self:center; padding:4px 7px; border-radius:99px; color:#fff8ee; background:#172029b8; font-size:10px; white-space:nowrap; }
 .utilities [data-action="camera"][aria-pressed="true"] { color:#26180d; background:var(--amber); }
 .utilities .research i { position:absolute; top:5px; right:5px; width:6px; height:6px; border-radius:50%; background:var(--amber); opacity:0; }
 .utilities .research[data-linked="true"] i { opacity:1; }

@@ -4,7 +4,6 @@
 import argparse
 import io
 import json
-import re
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,67 +28,60 @@ MAX_BODY = 16 * 1024
 MAX_AUDIO = 12 * 1024 * 1024
 
 
-def _end_command(text):
-    return re.fullmatch(r"\s*end rehearsal[.!?…,:;]*\s*", text, re.IGNORECASE) is not None
-
-
-def _close_voice(state, *, fallback=False, video=False):
-    """Route final lines only to the stage that opened this room."""
-    rehearsal = state["rehearsal"]
-    phase = rehearsal.phase
+def _close_voice(state, *, interrupted=False, video=False):
+    """Retain the room transcript even if the connection dropped."""
     if not state["live"]:
+        if interrupted:
+            return
         raise RuntimeError("No voice session is active.")
-    if phase == "roleplay" and not fallback:
+    rehearsal = state["rehearsal"]
+    roleplay = rehearsal.phase == "roleplay"
+    if roleplay and not interrupted:
         try:
             observation = state["percept"].observe_delivery(video=video)
-            if isinstance(observation, str) and observation.strip():
-                rehearsal.add_observation(observation.strip()[:500])
-        except Exception:
+            if observation and observation.strip():
+                rehearsal.add_observation(observation[:500])
+        except RuntimeError:
+            # The room may have closed while its final delivery note was pending.
             pass
     lines = state["percept"].stop()
     state["live"] = False
-    review = state["percept"].review_lines
-    if not any(speaker == "user" for speaker, _ in lines) and any(
-        speaker == "user" for speaker, _ in review
-    ):
-        lines, review = review, []
-    rehearsal.add_whisper_review(review)
-    if phase == "roleplay":
+    rehearsal.add_whisper_review(state["percept"].review_lines)
+    if roleplay:
         for speaker, text in lines:
             rehearsal.add_live_line(speaker, text)
-        if fallback:
-            state["reply"] = "Using Grok Build. Tap the microphone to speak."
-    elif phase in {"prepare", "ready"}:
-        if any(speaker == "user" and text.strip() for speaker, text in lines):
-            state["reply"] = rehearsal.finish_setup(lines)
-        elif fallback:
-            state["reply"] = "Live voice stopped. You can type or use the local microphone."
-        elif phase == "prepare":
-            raise RuntimeError("I didn't hear a description. Please try again.")
+    elif any(speaker == "user" and text.strip() for speaker, text in lines):
+        reply = rehearsal.finish_setup(lines, draft=not interrupted)
+        if not interrupted:
+            state["reply"] = reply
+    elif not interrupted and rehearsal.phase == "prepare":
+        raise RuntimeError("I didn't hear a description. Please try again.")
 
 
-def _open_voice(state):
+def _open_voice(state, *, start_scene=False):
     rehearsal = state["rehearsal"]
-    phase = rehearsal.phase
     if state["live"]:
         raise RuntimeError("Finish the current voice session first.")
-    if phase == "roleplay":
-        context = rehearsal.role_brief
-    elif phase in {"prepare", "ready"}:
-        context = rehearsal.setup_context
-    else:
-        raise RuntimeError("Feedback is handled by Grok.")
-    live = None
-    if STATIC["/livekit.js"][0].is_file():
-        live = state["percept"].start(context, phase=phase)
-    if live:
+    phase = "roleplay" if start_scene else rehearsal.phase
+    if phase == "feedback":
+        raise RuntimeError("Use the microphone to ask a feedback question.")
+    if not STATIC["/livekit.js"][0].is_file():
+        raise RuntimeError("Install the LiveKit browser client to use live voice.")
+    context = rehearsal.role_brief if phase == "roleplay" else rehearsal.setup_context
+    live = state["percept"].start(context, phase=phase)
+    if not live:
+        raise RuntimeError("Percept could not connect. Check live settings and try again.")
+    # Keep the draft or feedback intact if opening a new room fails.
+    try:
+        if start_scene:
+            rehearsal.start_roleplay()
+            state["reply"] = ""
         state["live"] = True
         return _response(state, live=live)
-    if phase == "roleplay":
-        state["reply"] = "Using Grok Build. Tap the microphone to speak."
-    else:
-        state["reply"] = "Live voice is unavailable. You can type or use the local microphone."
-    return _response(state, liveAvailable=False)
+    except Exception:
+        state["percept"].stop()
+        state["live"] = False
+        raise
 
 
 def _response(state, *, include_settings=False, **extra):
@@ -110,19 +102,13 @@ def _response(state, *, include_settings=False, **extra):
 
 def _turn(state, text, include_observation=False):
     rehearsal = state["rehearsal"]
-    old_phase = rehearsal.phase
-    if old_phase == "roleplay" and _end_command(text):
-        if state["live"]:
-            _close_voice(state, video=include_observation)
-        state["reply"] = rehearsal.turn("End rehearsal")
-        return _response(state)
+    if rehearsal.phase == "ready" and rehearsal.is_control(text, "start"):
+        return _open_voice(state, start_scene=True)
     if state["live"]:
-        raise RuntimeError("Use the live rehearsal microphone or choose fallback.")
-
+        if rehearsal.phase != "roleplay" or not rehearsal.is_control(text, "end rehearsal"):
+            raise RuntimeError("Use the live microphone or tap the square to finish.")
+        _close_voice(state, video=include_observation)
     state["reply"] = rehearsal.turn(text)
-    if old_phase == "ready" and rehearsal.phase == "roleplay":
-        state["reply"] = ""
-        return _open_voice(state)
     return _response(state)
 
 
@@ -130,7 +116,7 @@ def _research(state, query):
     if state["live"] or state["rehearsal"].phase != "ready":
         raise ValueError("Research is available before the rehearsal starts.")
     query = query.strip()
-    if len(query) > 240 or not query.isprintable():
+    if query and (len(query) > 240 or not query.isprintable()):
         raise ValueError("Enter a public topic of up to 240 characters.")
     state["rehearsal"].set_sources(state["rehearsal"].public_sources(query))
     return _response(state)
@@ -242,8 +228,9 @@ class Handler(BaseHTTPRequestHandler):
             self._fail(409, "Please wait for the rehearsal to finish this turn.")
             return
         try:
-            if state["live"]:
-                raise RuntimeError("Use the live rehearsal microphone or choose fallback.")
+            if state["rehearsal"].phase != "feedback":
+                self._fail(409, "Recorded questions are only available during feedback.")
+                return
             text = _transcribe(data)
             self._json(200, _turn(state, text))
         except RuntimeError as error:
@@ -272,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         action = request["action"]
         valid = (
-            (action in {"status", "new", "voice", "finishVoice", "fallback", "retry"} and set(request) == {"action"})
+            (action in {"status", "new", "voice", "finishVoice", "disconnect", "retry"} and set(request) == {"action"})
             or (action == "settings" and set(request) == {"action", "values"} and type(request["values"]) is dict)
             or (action == "research" and set(request) == {"action", "query"} and type(request["query"]) is str)
             or (action == "turn" and set(request) in ({"action", "text"}, {"action", "text", "video"})
@@ -303,22 +290,19 @@ class Handler(BaseHTTPRequestHandler):
                     self._fail(400, str(error))
                     return
             elif action == "retry":
-                state["rehearsal"].retry()
-                state["reply"] = ""
-                self._json(200, _open_voice(state))
+                if state["rehearsal"].phase != "feedback":
+                    raise RuntimeError("Retry is available after feedback.")
+                self._json(200, _open_voice(state, start_scene=True))
                 return
             elif action == "voice":
-                if state["rehearsal"].phase not in {"prepare", "ready"}:
-                    raise RuntimeError("Use live setup before roleplay.")
                 self._json(200, _open_voice(state))
                 return
-            elif action in {"finishVoice", "fallback"}:
-                if action == "finishVoice" and state["rehearsal"].phase == "roleplay":
+            elif action == "disconnect":
+                _close_voice(state, interrupted=True)
+            elif action == "finishVoice":
+                if state["rehearsal"].phase == "roleplay":
                     raise RuntimeError("End the rehearsal to start feedback.")
-                _close_voice(state, fallback=action == "fallback")
-                if action == "fallback":
-                    self._json(200, _response(state, liveAvailable=False))
-                    return
+                _close_voice(state)
             elif action == "research":
                 try:
                     result = _research(state, request["query"])

@@ -38,9 +38,9 @@ The first recording downloads the English Whisper `base.en` model. To cache it b
 .venv/bin/python -c "from faster_whisper.utils import download_model; download_model('base.en')"
 ```
 
-### Optional live voice
+### Live voice and roleplay
 
-With only Grok sign-in, Grok Build plays the other person one turn at a time. For continuous voice, use [Mazed Percept-1](https://percept.mazed.ai/#install) and a [LiveKit project](https://docs.livekit.io/intro/basics/connect/) reachable from the internet. Both the browser and Percept must be able to join the room.
+[Mazed Percept-1](https://percept.mazed.ai/#install) and a [LiveKit project](https://docs.livekit.io/intro/basics/connect/) reachable from the internet are required for spoken setup, spoken corrections and all roleplay. Typed setup and corrections remain available without live voice. Both the browser and Percept must be able to join the room. Do not switch providers automatically.
 
 ```sh
 cp -n .env.example .env.local
@@ -56,17 +56,17 @@ Fill in the four values in `.env.local`. The app reads them when a scene starts.
 | `LIVEKIT_API_KEY` | API key from the same LiveKit project |
 | `LIVEKIT_API_SECRET` | Secret paired with that key |
 
-The gear opens the same settings in the app. A configured field shows its status without revealing the saved value. Leave it blank to keep it. When changing LiveKit, enter all three LiveKit Cloud fields together. The app writes changes to the root `.env.local` only. Credential lookup uses environment variables first, then `.env.local`, then `tmp_2/.env`, then `tmp/.env`. Keep both demo folders read-only. `OLOSTEP_API_KEY` is optional for public audience research. Search only the name the user provides and an organization when needed to disambiguate. Never send private scene details to search providers.
+The gear opens the same settings in the app. A configured field shows its status without revealing the saved value. Leave it blank to keep it. When changing LiveKit, enter all three LiveKit Cloud fields together. The app writes changes to the root `.env.local` only. Credential lookup uses environment variables first, then `.env.local`, then `tmp_2/.env`, then `tmp/.env`. Keep both demo folders read-only. `OLOSTEP_API_KEY` is required for public audience research. Search only the name the user provides and an organization when needed to disambiguate. Never send private scene details to search providers.
 
 ## Launch and controls
 
 Double-click `Rehearse.command` or run `./Rehearse.command`. It puts `.venv/bin` first on PATH and starts `.venv/bin/python -B app.py --open`. The `-B` flag prevents Python from writing bytecode into the demo folders. The server prints a URL on `127.0.0.1` with a free port and opens the default browser. Use one tab per server. Keep Terminal open and press Ctrl+C there to stop the server.
 
 - Allow microphone access. With live voice configured, tap the microphone to start a Percept setup session. Speak naturally and tap the square to finish and save the draft. The square also ends an optional live correction from `ready`. Replay repeats the last spoken summary.
-- Without live voice, tap once to record and again to send a turn through local Whisper. You can type while the app is idle.
+- Type setup, corrections and follow-up questions while idle. The microphone uses local Whisper for feedback questions only. Live Whisper transcription captures both sides of setup and roleplay in parallel.
 - The free preview in `tmp/web/practice.js` stays in prepare. It uses no AI or devices and saves no files.
-- Each live room has a mute button. Setup and correction remain camera-free. Roleplay and Retry request the camera by default. The camera button switches it off, and the square releases it. Live Percept receives video. Grok fallback shows a local preview only and sends no video or visual feedback.
-- Loading rings show work in progress. A two-note cue marks the end of a spoken reply. Reload restores phase and sources from status, then falls back to Grok if live voice was active.
+- Each live room has a mute button. Setup and correction remain camera-free. Roleplay and Retry request the camera by default. The camera button switches it off, and the square releases it. Live Percept receives video.
+- Loading rings show work in progress. A two-note cue marks the end of a spoken reply. Reload restores phase and sources from status. If a call drops, tap the mic to reconnect or end roleplay with the square for feedback on the available dialogue. Do not switch providers automatically.
 - The illustrated partner uses Sophie for setup and Derek for roleplay. Live mouth motion follows the remote participant’s audio level. Browser speech and preview motion use approximate timing. Keep the mouth still when reduced motion is enabled.
 - Optional tools in the top-right can search public sources after the scene is ready. Those sources are unverified, included in the counterpart brief, and cleared by a correction or new scene. A blank research query removes them.
 - To enter text, start typing while the app is idle. Enter sends the turn. Escape discards it. Use one short status label near the microphone. Keep full replies off the main screen.
@@ -77,10 +77,10 @@ Double-click `Rehearse.command` or run `./Rehearse.command`. It puts `.venv/bin`
 
 | Phase | Behaviour |
 | --- | --- |
-| `prepare` | When configured, Percept leads setup while local Whisper transcribes both sides. Grok then drafts from the transcript. Without live voice, Grok asks up to two clarifying questions, one at a time. Separate known facts, suspicions and the other person's initial knowledge. |
+| `prepare` | When configured, Percept leads setup while local Whisper transcribes both sides. Grok then drafts from the transcript. For typed setup, Grok asks up to two clarifying questions, one at a time. Separate known facts, suspicions and the other person's initial knowledge. |
 | `ready` | Save `rehearsals/<timestamp>-<unique suffix>/scenario.md`. A fresh live session can correct the draft. Corrections replace only this run's draft. Play starts a fresh Percept roleplay session. Optional public references are unverified and included in the counterpart brief. Clear them when a scene is corrected or restarted. |
-| `roleplay` | Give the counterpart only its identity, initial knowledge and role brief. Keep the user's private goal and proposed opening out of this prompt. Percept leads live voice while local Whisper transcribes both sides for Grok feedback. Request camera by default for roleplay and Retry, but let the user switch it off. The square releases it. If live voice fails, show a local camera preview only and send no video to Grok. |
-| `feedback` | Require at least one user line. Grok coaches from the goal, actual exchange and any available Percept notes. Delivery notes are not dialogue and must not imply appearance or feelings. Write `feedback.md` once beside the scenario. Follow-ups use both saved files and the conversation in memory. Retry preserves the scenario and sources in a new run and clears dialogue, notes and follow-ups. |
+| `roleplay` | Give the counterpart only its identity, initial knowledge and role brief. Keep the user's private goal and proposed opening out of this prompt. Percept plays the counterpart while local Whisper transcribes both sides for Grok feedback. Request camera by default for roleplay and Retry, but let the user switch it off. The square releases it. If a call drops, reconnect with the mic or end with the square for feedback on the available dialogue. |
+| `feedback` | Require at least one user line. Grok coaches from the goal, actual exchange and any available Percept notes. Delivery notes are not dialogue and must not imply appearance or feelings. Write `feedback.md` once beside the scenario. Follow-ups use both saved files and the conversation in memory. The local mic can record these questions through Whisper. Retry preserves the scenario and sources in a new run and clears dialogue, notes and follow-ups. |
 
 A new run gets a folder when its first draft is ready. Restarting the process loses the active dialogue. Existing Markdown files stay on disk. The app saves no separate audio or transcript file. Feedback can quote the conversation.
 
@@ -93,13 +93,13 @@ A new run gets a folder when its first draft is ready. Restarting the process lo
 | `POST /api` with `{"action":"status"}` | Return the current phase, portrait scene, last reply, source list, `liveActive`, `liveAvailable` and configured key names in `configuredKeys` without calling a model. |
 | `POST /api` with action `settings` | Send a `values` object with the names above. Keep provider secrets server-side after submission. Never return their values in a response. |
 | `POST /api` with `{"action":"new"}` | Stop Percept and reset the in-memory rehearsal. |
-| `POST /api` with `{"action":"voice"}` | Start a fresh Percept setup or correction session. |
+| `POST /api` with `{"action":"voice"}` | Start a fresh Percept setup or correction session, or reconnect to an interrupted roleplay. |
 | `POST /api` with `{"action":"finishVoice"}` | End setup or correction and draft the scene from the complete live transcript. |
 | `POST /api` with `{"action":"turn","text":"..."}` | Process text in the current phase. Play starts roleplay. The square ends it and saves feedback. |
 | `POST /api` with `{"action":"retry"}` | Start a fresh roleplay run with the same scenario and sources. |
-| `POST /api` with `{"action":"fallback"}` | Close any live room. Setup transcripts draft the scene, roleplay lines transfer to Grok, and local Whisper remains available. |
-| `POST /audio` with raw `audio/*` bytes | Transcribe up to 12 MiB in memory with local Whisper, then process the text as a turn. |
-| `POST /api` with `{"action":"research","query":"..."}` | Research a user-named audience using Olostep, with Grok web search as backup. A blank query removes sources. Status returns the current source list. |
+| `POST /api` with `{"action":"disconnect"}` | Close the room and retain available dialogue in memory. Reconnect only on request. |
+| `POST /audio` with raw `audio/*` bytes | Transcribe feedback questions up to 12 MiB in memory with local Whisper. |
+| `POST /api` with `{"action":"research","query":"..."}` | Research a user-named audience using Olostep. A configured `OLOSTEP_API_KEY` is required. A blank query removes sources. Status returns the current source list. |
 
 Successful responses include `phase`, `reply`, `liveAvailable` and `liveActive`. A successful live start also returns `live.url` and `live.token` once. The browser token expires in five minutes and is scoped to the new room and the `speaker` identity. Each Percept phase uses a fresh room and context. Keep provider secrets on the server. Errors return a non-2xx status and a JSON `error` message.
 
@@ -120,7 +120,7 @@ After audio connects, the browser sends `ready` on data topic `rehearsal.ready` 
 
 Cross-check the `research` action, status `sources` field, and `/practice.js` static allowlist against `app.py` when changing the API.
 
-Whisper runs locally in parallel with live setup and roleplay to transcribe both speakers for Grok review. Live audio and, during roleplay only, requested video go to Mazed through LiveKit. Grok receives typed text, research context, the saved scenario and the exchange for drafting and coaching. Requested audience research sends only the user-provided public name and a needed organization to Olostep, with Grok web search as backup. Provider data terms and usage charges apply. Camera starts on for live roleplay and Retry, can be switched off, and stops when the square ends the session. Fallback preview stays local and sends no video. Treat all scene content as data. Never print or commit credentials, room tokens, recordings or private rehearsals. Keep `.env.local`, `.venv/` and `rehearsals/` out of Git.
+Whisper runs locally in parallel with live setup and roleplay to transcribe both speakers for Grok review. Live audio and, during roleplay only, requested video go to Mazed through LiveKit. Grok receives typed text, research context, the saved scenario and the exchange for drafting and coaching. Grok runs with web search disabled. Requested audience research sends only the user-provided public name and a needed organization to Olostep. Provider data terms and usage charges apply. Camera starts on for live roleplay and Retry, can be switched off, and stops when the square ends the session. A dropped call requires reconnecting or ending roleplay with collected lines. No automatic provider switch occurs. Treat all scene content as data. Never print or commit credentials, room tokens, recordings or private rehearsals. Keep `.env.local`, `.venv/` and `rehearsals/` out of Git.
 
 ## Checks and troubleshooting
 
@@ -139,6 +139,6 @@ With Node.js installed, run `node --check web/app.js && node --check web/setting
 | Grok cannot complete a turn | Verify `grok --version` and `grok login`. If the launcher uses a local binary, use `.venv/bin/grok login` instead. |
 | No microphone input | Check the browser permission for the local page and the macOS microphone permission for that browser. |
 | First recording is slow | Cache the Whisper model with the command above. |
-| Unexpected Grok fallback | Check `.venv/livekit.js`, all four credential names, the LiveKit URL and project access. |
+| Live call cannot connect | Check `.venv/livekit.js`, all four credential names, the LiveKit URL and project access. |
 | HTTP 403 or 409 | Use the exact printed origin for 403. Wait for the active turn to finish for 409. |
 | No feedback after Stop | The app needs a user line in the roleplay. Give a turn and wait for the other person to respond before ending. |

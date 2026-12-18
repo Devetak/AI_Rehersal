@@ -12,17 +12,16 @@ Maya knows she lent you the car. She hears about the scratch from you.
 
 For a quick look, open `tmp_2/web/index.html` from your local copy and press Play. You’ll get three scripted questions without keys, a camera or a microphone.
 
-1. Double-click `Rehearse.command`. Tap **Live mic** and tell Percept what you want to practise. Answer its questions. Tap the **square** when the scene sounds right.
-2. Grok researches a named pitch audience and drafts the scene. Listen to the summary. Tap the mic to correct it or **Play** to start a fresh call. You speak first. Setup stays camera-free.
-3. Tap the **square** for Grok’s feedback. Ask a follow-up or tap **Retry** to practise the same scene in a fresh call. Each attempt gets its own `scenario.md` and `feedback.md` under `rehearsals/`.
+1. Double-click `Rehearse.command`. Tap **Live mic** and tell Sophie what you want to practise. Tap the **square** to finish setup. You can also type while idle.
+2. Grok drafts the scene. For a pitch, name your audience so Olostep can look up their public work. Listen to the summary and correct it by voice or text.
+3. Tap **Play**. Derek plays the other person in a fresh call. You speak first. The camera starts on. Tap the camera icon to turn it off.
+4. Tap the **square** for feedback. Ask Grok a follow-up or tap **Retry**. Each attempt gets its own `scenario.md` and `feedback.md` under `rehearsals/`.
 
-**Local mic** means live voice is unavailable. Tap once to record and again to send, or type while idle. Grok takes turns with you. Fallback shows a camera preview only. It sends no video and gives no visual feedback.
+The rings mean wait. Two notes mean it’s your turn. If a call drops, tap the mic to reconnect or the square for feedback on what you’ve said so far.
 
-Percept uses separate LiveKit rooms for setup and roleplay. Sophie asks the setup questions. Derek voices the illustrated partner. Its mouth follows the sound of the voice. **Play** and **Retry** request the camera. Tap the camera button to turn it off. The square releases it.
+**Setup** — Use the gear for keys. Percept and LiveKit handle live calls. Whisper transcribes both sides locally and records spoken feedback questions. Public search requires Olostep. Grok’s web search is disabled. Provider charges may apply.
 
-The rings mean wait. Two notes mean it’s your turn. Use the preview button for three free scripted questions. The gear opens live settings. To change the illustration, attach a reference photo in Codex and ask [`$character-from-image`](.agents/skills/character-from-image/SKILL.md) to draw your partner.
-
-Live audio and camera video go to Percept. Whisper transcribes both speakers locally. Grok reviews the exchange and Percept’s delivery notes. Public research uses Olostep or Grok web search. Provider charges may apply.
+**Portrait** — Attach a reference photo in Codex and ask [`$character-from-image`](.agents/skills/character-from-image/SKILL.md) to draw your partner.
 
 ## Video feedback and search
 
