@@ -197,7 +197,7 @@ button { cursor:pointer; }
   transition:transform .22s ease,opacity .22s ease,background .22s ease,box-shadow .22s ease;
 }
 .control[hidden] { display:none; }
-.control[data-action="replay"], .control[data-action="questions"] { grid-column:1; grid-row:1; position:relative; }
+.control[data-action="replay"], .control[data-action="questions"], .control.read-feedback { grid-column:1; grid-row:1; position:relative; }
 .control[data-action="mic"] { grid-column:2; grid-row:1; }
 .control[data-action="phase"], .control.new { grid-column:3; grid-row:1; }
 .control[data-action="phase"] { position:relative; }
@@ -260,6 +260,12 @@ button { cursor:pointer; }
 .tool-dialog [hidden] { display:none!important; }
 .tool-dialog h2 { margin:0 38px 16px 0; font-size:16px; font-weight:560; }
 .scenarios-dialog { width:min(440px,calc(100vw - 28px)); max-height:min(80svh,620px); overflow:hidden; }
+.feedback-dialog[open] { display:flex; flex-direction:column; width:min(608px,calc(100vw - 28px)); max-height:min(88svh,760px); padding:24px; }
+.feedback-dialog h2 { flex:none; margin-bottom:13px; font-size:18px; }
+.feedback-text { min-height:80px; flex:1 1 auto; overflow:auto; padding:4px 2px 14px; color:#fff8ee; font-size:16px; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
+.feedback-actions { display:flex; flex-wrap:wrap; gap:8px; flex:none; padding-top:10px; border-top:1px solid #ffffff1a; }
+.feedback-actions .dialog-action { margin:0; min-height:40px; }
+.feedback-status:not(:empty) { padding:8px 0; color:var(--amber); }
 .scenario-status { margin:0 0 8px; color:#ffb09c; font-size:12px; }
 .scenario-list { display:grid; gap:8px; max-height:min(58svh,460px); overflow:auto; padding:2px; }
 .scenario-list > button { display:grid; gap:3px; width:100%; min-width:0; padding:12px; border:1px solid #ffffff24; border-radius:11px; color:#fff7ed; text-align:left; background:#151922; }
@@ -350,6 +356,8 @@ button { cursor:pointer; }
   .scenario-choice strong { font-size:12px; }
   .scenario-choice small { font-size:9px; }
   .scenario-home { top:52px; left:9px; }
+  .feedback-dialog[open] { padding:19px 16px 16px; }
+  .feedback-text { font-size:16px; line-height:1.65; }
   .studio[data-choosing] #stage-badge { max-width:calc(100% - 105px); }
 }
 @media (max-height:420px) {
@@ -358,7 +366,7 @@ button { cursor:pointer; }
   .controls { bottom:4%; grid-template-columns:34px 50px 34px; gap:10px; }
   .primary { width:50px; height:50px; }
   .secondary { width:34px; height:34px; }
-  .studio[data-phase="roleplay"] .controls { bottom:18px; }
+  .studio:is([data-phase="roleplay"],[data-phase="feedback"]) .controls { bottom:18px; }
   .camera-preview { top:52px; right:9px; width:21%; }
   .end-caption { font-size:10px; }
   .state-label { bottom:calc(4% + 66px); }

@@ -9,6 +9,11 @@
   const scenarioList = scenarioDialog.querySelector('.scenario-list');
   const scenarioStatus = scenarioDialog.querySelector('.scenario-status');
   const researchDialog = document.querySelector('[data-dialog="research"]');
+  const feedbackDialog = document.querySelector('[data-dialog="feedback"]');
+  const feedbackText = feedbackDialog.querySelector('.feedback-text');
+  const feedbackStatus = feedbackDialog.querySelector('.feedback-status');
+  const listen = feedbackDialog.querySelector('[data-listen]');
+  const switchFeedback = feedbackDialog.querySelector('[data-original]');
   const previewLine = previewDialog.querySelector('.preview-line');
   const previewChoices = previewDialog.querySelector('.choice-list');
   const previewStart = previewDialog.querySelector('[data-preview-start]');
@@ -18,6 +23,7 @@
   const buttons = Object.fromEntries([...document.querySelectorAll('[data-action]')].map(b => [b.dataset.action, b]));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let choosing = true, loaded = false, questions = false;
+  let feedback = '';
   let phase = 'prepare', busy = false, recording = false, liveStarting = false, liveMode = false, liveMuted = false;
   let liveAvailable = false, livePurpose = '';
   let liveAgentState = '', liveDisconnecting = false, endingLive = false, cameraPending = false, videoUsed = false;
@@ -117,10 +123,15 @@
       ? '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8M4 4l16 16"/>'
       : recording ? '<rect x="6" y="6" width="12" height="12" rx="2"/>'
       : '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/>';
-    buttons.mic.hidden = practice;
-    buttons.mic.disabled = pending || choosing || practice;
-    buttons.replay.hidden = pitching;
+    buttons.mic.hidden = practice || livePurpose === 'feedback';
+    buttons.mic.disabled = pending || choosing || buttons.mic.hidden;
+    buttons.replay.hidden = pitching || phase === 'feedback';
     buttons.replay.disabled = locked || !lastReply;
+    buttons.read.hidden = phase !== 'feedback' || !feedback;
+    buttons.read.disabled = locked;
+    listen.disabled = pending || !liveAvailable;
+    listen.textContent = liveStarting ? 'Connecting…' : liveMode ? 'Stop listening' : 'Listen with Percept-1';
+    switchFeedback.disabled = locked;
     buttons.phase.hidden = phase === 'feedback' || phase === 'prepare' && !(liveMode && livePurpose === 'setup');
     buttons.phase.disabled = buttons.phase.hidden || pending || recording || speaking;
     const finishVoice = liveMode && livePurpose === 'setup';
@@ -214,6 +225,7 @@
     setPortraitLevel(0);
   }
   function speak(text, cue = true) {
+    if (phase === 'feedback') return false;
     if (!text || !('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) return false;
     const id = ++speechGeneration;
     if (speaking) speechSynthesis.cancel();
@@ -231,6 +243,31 @@
     speechSynthesis.speak(utterance);
     sync(); return true;
   }
+  function showFeedback(text) {
+    const original = text === feedback;
+    feedbackDialog.querySelector('h2').textContent = original ? 'Your feedback' : 'Your answer';
+    feedbackText.textContent = text;
+    feedbackText.scrollTop = 0;
+    switchFeedback.hidden = lastReply === feedback;
+    switchFeedback.textContent = original ? 'Show latest answer' : 'Show original feedback';
+    feedbackStatus.textContent = liveAvailable ? '' : 'Set up live voice in Settings to listen.';
+    if (!feedbackDialog.open) feedbackDialog.showModal();
+  }
+  function presentReply() {
+    if (phase === 'feedback') showFeedback(lastReply);
+    else if (!speak(lastReply)) chime();
+  }
+  buttons.read.addEventListener('click', () => { closeTextEntry(); showFeedback(feedback); });
+  switchFeedback.addEventListener('click', () => showFeedback(feedbackText.textContent === feedback ? lastReply : feedback));
+  listen.addEventListener('click', () => {
+    if (liveMode) return disconnectLive('');
+    feedbackStatus.textContent = '';
+    requestLive({action:feedbackText.textContent === feedback ? 'readFeedback' : 'readAnswer'});
+  });
+  feedbackDialog.addEventListener('close', () => {
+    if (livePurpose === 'feedback' && !busy) disconnectLive('');
+    feedbackText.textContent = '';
+  });
   async function sendRequest(url, options, recover = true, request = {}) {
     if (busy) return;
     const command = request.text?.trim().toLowerCase();
@@ -256,9 +293,11 @@
       setSources(data.sources);
       if (request.action === 'new' || previousPhase === 'ready' && data.phase === 'ready' && ['turn','finishVoice'].includes(request.action)) { researchQuery.value = ''; researchDialog.querySelector('.research-status').textContent = ''; }
       lastReply = typeof data.reply === 'string' ? data.reply : '';
-      busy = false; if (!endingLive) notice = ''; sync(); announce(lastReply || 'Ready');
+      feedback = data.feedback || '';
+      busy = false; if (!endingLive) notice = ''; sync();
+      announce(phase === 'feedback' ? 'Feedback ready' : lastReply || 'Ready');
       if (data.live && !endingLive) await requestLive(null, data.live);
-      else if (!endingLive && recover && lastReply) { if (!speak(lastReply)) chime(); }
+      else if (!endingLive && recover && lastReply) presentReply();
       if (request.action === 'status' && data.liveActive) return send({action:'disconnect'}, false);
       return data;
     } catch (error) {
@@ -320,7 +359,8 @@
   addEventListener('keydown', event => {
     if (document.querySelector('dialog[open]') || textEntry.disabled) return;
     if (event.metaKey || event.ctrlKey || event.altKey || event.key === ' ' || event.key.length !== 1) return;
-    if (event.target.closest?.('button, input, textarea, select, [contenteditable="true"]')) return;
+    if (event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    if (phase !== 'feedback' && event.target.closest?.('button')) return;
     textEntry.hidden = false; textEntry.focus(); textEntry.value = event.key; event.preventDefault();
   });
   textEntry.addEventListener('keydown', event => {
@@ -333,15 +373,16 @@
   });
   function attachAudio(track, participant) {
     if (track.kind !== 'audio' || liveTracks.has(track)) return;
-    const element = track.attach();
     const isAgent = !!participant?.identity.startsWith('rehearsal-agent-');
+    if (livePurpose === 'feedback' && !isAgent) return;
+    const element = track.attach();
     liveTracks.set(track, {element, isAgent});
     element.autoplay = true; element.playsInline = true; document.body.appendChild(element);
     element.play().catch(() => disconnectLive('Live audio could not start. Tap the microphone to reconnect.'));
     if (isAgent) {
       if (agentAudioWaiter?.room === liveRoom) agentAudioWaiter.resolve();
       clearInterval(portraitMeter);
-      if (!reduced && !endingLive) portraitMeter = setInterval(() => {
+      if (!reduced && !endingLive && livePurpose !== 'feedback') portraitMeter = setInterval(() => {
         setPortraitLevel(participant.audioLevel || (participant.isSpeaking ? .45 : 0));
       }, 80);
     }
@@ -352,9 +393,15 @@
     track.detach(attached.element); attached.element.remove(); liveTracks.delete(track);
     if (attached.isAgent) { clearInterval(portraitMeter); setPortraitLevel(0); }
   }
+  function subscribeToReader(publication, participant) {
+    if (publication.kind === 'audio' && participant.identity.startsWith('rehearsal-agent-')) publication.setSubscribed(true);
+  }
   function attachExistingAudio(room) {
     for (const participant of room.remoteParticipants.values()) {
-      for (const publication of participant.trackPublications.values()) if (publication.track) attachAudio(publication.track, participant);
+      for (const publication of participant.trackPublications.values()) {
+        if (publication.track) attachAudio(publication.track, participant);
+        else if (livePurpose === 'feedback') subscribeToReader(publication, participant);
+      }
     }
   }
   function waitForAgentAudio(room) {
@@ -408,31 +455,39 @@
     endingLive = false;
     notice = result ? '' : 'Try again';
     sync();
-    if (result) { if (!speak(lastReply)) chime(); }
+    if (result) presentReply();
     else { announce(error); speak(error, false); }
     return result;
   }
   async function disconnectLive(reason) {
     if ((!liveRoom && !liveStarting) || disconnectPending || disposed || endingLive || liveDisconnecting) return;
+    const reading = livePurpose === 'feedback';
+    if (reading && reason) reason = 'Percept-1 could not finish reading. Try again.';
     disconnectPending = true; notice = 'Disconnecting'; sync(); announce(reason);
     await cleanupLive();
     await send({action:'disconnect'}, false);
     disconnectPending = false; notice = reason.startsWith('Allow microphone') ? 'Allow microphone' : '';
+    if (reading) feedbackStatus.textContent = reason;
     sync(); announce(reason);
   }
   async function requestLive(payload, live) {
     if (!liveAvailable) return buttons.settings.click();
     if (disposed || busy || liveRoom || liveStarting || recording || liveDisconnecting) return;
-    const sdk = window.LivekitClient;
-    if (!sdk?.Room) { notice = 'Live voice unavailable'; sync(); return; }
     const next = payload?.action === 'turn' ? 'start' : payload?.action;
-    livePurpose = next === 'voice' && phase !== 'roleplay' ? 'setup' : 'roleplay';
+    const reading = next === 'readFeedback' || next === 'readAnswer';
+    const sdk = window.LivekitClient;
+    if (!sdk?.Room) {
+      notice = 'Live voice unavailable';
+      if (reading) feedbackStatus.textContent = notice;
+      sync(); return;
+    }
+    livePurpose = reading ? 'feedback' : next === 'voice' && phase !== 'roleplay' ? 'setup' : 'roleplay';
     liveStarting = true; liveAgentState = ''; notice = 'Connecting'; stopSpeech(); sync();
     const started = performance.now();
     const timing = step => console.info(`[timing] ${step} ${Math.round(performance.now() - started)}ms`);
     const room = new sdk.Room(); liveRoom = room;
     // Capture locally on the click. Only publish once the agent is ready.
-    liveMicrophone = sdk.createLocalAudioTrack().then(track => {
+    liveMicrophone = reading ? null : sdk.createLocalAudioTrack().then(track => {
       timing('mic ready');
       return track;
     }).catch(() => null);
@@ -447,7 +502,7 @@
         live = prepared.live;
         payload = {...payload, ticket:prepared.ticket};
       }
-      const joining = room.connect(live.url, live.token).then(() => {
+      const joining = room.connect(live.url, live.token, {autoSubscribe:!reading}).then(() => {
         timing('browser joined');
         if (liveRoom !== room) return room.disconnect();
         return true;
@@ -455,7 +510,11 @@
       if (payload) {
         const result = await send(payload, false);
         if (liveRoom !== room) return;
-        if (!result?.liveActive) return cleanupLive();
+        if (!result?.liveActive) {
+          if (reading) feedbackStatus.textContent = statusText.textContent;
+          return cleanupLive();
+        }
+        if (reading && !feedbackDialog.open) return disconnectLive('');
         timing('agent ready');
       }
       liveTimer = setTimeout(() => {
@@ -464,15 +523,17 @@
       if (!await joining || liveRoom !== room || room.state === 'disconnected') throw Error('Live connection failed.');
       listenToRoom(room);
       attachExistingAudio(room);
-      const mic = await liveMicrophone;
-      if (liveRoom !== room) return;
-      if (!mic) throw Error('Allow microphone access and try again.');
-      await room.localParticipant.publishTrack(mic);
-      if (liveRoom !== room) return;
-      timing('mic published');
+      if (!reading) {
+        const mic = await liveMicrophone;
+        if (liveRoom !== room) return;
+        if (!mic) throw Error('Allow microphone access and try again.');
+        await room.localParticipant.publishTrack(mic);
+        if (liveRoom !== room) return;
+        timing('mic published');
+      }
       await waitForAgentAudio(room);
       if (liveRoom !== room) return;
-      if (livePurpose === 'setup') {
+      if (livePurpose === 'setup' || reading) {
         liveAgentState = 'thinking';
         await room.localParticipant.publishData(new TextEncoder().encode('ready'), {reliable:true, topic:'rehearsal.ready'});
         if (liveRoom !== room) return;
@@ -480,12 +541,13 @@
       clearTimeout(liveTimer); liveTimer = null;
       liveMuted = false; liveMode = true; liveStarting = false; notice = ''; sync();
       timing('audio ready');
-      announce(livePurpose === 'setup' ? 'Live setup' : 'Live roleplay');
+      announce(reading ? 'Percept-1 is reading' : livePurpose === 'setup' ? 'Live setup' : 'Live roleplay');
       if (livePurpose === 'roleplay') { chime(); toggleCamera(); }
     } catch (error) {
       if (liveRoom !== room) return;
       if (payload && !payload.ticket) {
         await cleanupLive();
+        if (reading) feedbackStatus.textContent = error.message;
         notice = 'Try again'; sync(); announce(error.message);
       } else {
         await disconnectLive(error.message || 'Live connection failed.');
@@ -494,12 +556,19 @@
   }
   function listenToRoom(room) {
     const events = window.LivekitClient.RoomEvent;
+    if (livePurpose === 'feedback') {
+      room.on(events.TrackPublished, subscribeToReader);
+      room.on(events.DataReceived, (data, participant, _kind, topic) => {
+        if (liveRoom !== room || topic !== 'rehearsal.feedback' || !participant?.identity.startsWith('rehearsal-agent-')) return;
+        disconnectLive(new TextDecoder().decode(data) === 'done' ? '' : 'Reading failed.');
+      });
+    }
     room.on(events.ParticipantAttributesChanged, (changes, participant) => {
       if (liveRoom !== room || !participant.identity.startsWith('rehearsal-agent-')) return;
       const state = changes['lk.agent.state'];
       if (state) {
         const previous = liveAgentState; liveAgentState = state; sync();
-        if (previous === 'speaking' && state === 'listening' && !room.localParticipant.isSpeaking && !endingLive
+        if (livePurpose !== 'feedback' && previous === 'speaking' && state === 'listening' && !room.localParticipant.isSpeaking && !endingLive
             && (sceneName !== 'vienna' || questions)) chime();
       }
     });

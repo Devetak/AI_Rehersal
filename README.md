@@ -19,13 +19,26 @@ Double-click `Rehearse.command`, then choose how to start.
 
 Tap **Play** and speak first when the timer turns green. The camera starts in the background. Use the camera icon to switch it off. In the Vienna demo, pitch AI Rehearsal for two minutes and tap **Take questions** when you want the simulated judge to respond.
 
-Tap **End rehearsal** for feedback. Ask Grok a follow-up or tap **Retry**. Each attempt gets its own `scenario.md` and `feedback.md` under `rehearsals/`.
+Tap **End rehearsal** to read your feedback. Choose **Listen with Percept-1** to hear it in Derek’s voice. Playback sends the displayed text to Percept and keeps the microphone and camera off. You can reopen **Read feedback**, ask a follow-up or tap **Retry**. Each attempt gets its own `scenario.md` and `feedback.md` under `rehearsals/`.
+
+Percept can report a pause or a visible gesture after the rehearsal. It needs clear evidence, and visual observations require a camera. The app does not score body language or infer how you feel.
 
 The rings mean wait. Two notes mean it’s your turn. If a call drops, tap the mic to reconnect or the square for feedback on what you’ve said so far.
 
-**Setup** — Use the gear for keys. Percept and LiveKit handle live calls. Whisper transcribes both sides locally and records spoken feedback questions. Public search requires Olostep. Grok’s web search is disabled. Provider charges may apply.
+**Setup** — Use the gear for keys. Provider charges may apply to calls, playback and searches.
 
 **Portrait** — Attach a reference photo in Codex and ask [`$character-from-image`](.agents/skills/character-from-image/SKILL.md) to draw your partner.
+
+## Tech Stack
+
+| Component | Role |
+| --- | --- |
+| Python 3.12 | Runs the local server and saves scenarios and feedback as Markdown. |
+| HTML, CSS and JavaScript | Show the controls, portrait, camera preview and written feedback. |
+| Grok Build CLI | Drafts scenarios, writes feedback and answers questions. Web search is disabled. |
+| Mazed Percept-1 and LiveKit | Handle live roleplay, delivery observations and optional spoken feedback. |
+| faster-whisper | Transcribes both sides and recorded questions on your Mac. |
+| Olostep | Looks up public sources when requested. |
 
 ## Video feedback and search
 

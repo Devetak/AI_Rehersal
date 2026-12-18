@@ -18,7 +18,7 @@ Start when the green **Pitching** clock shows **02:00**. Check your camera previ
 
 **1:05 · Explain how it works**
 
-> Percept handles the live conversation over LiveKit. Whisper transcribes both sides locally. When you stop, Grok Build looks at what you wanted to accomplish and what you actually said. You can ask, “Where did I sound like I was making excuses?” Then hit Retry and try a different opening with the same person.
+> Percept plays the other person. Whisper transcribes both sides on your Mac. When you stop, Grok Build compares what you said with your goal. Percept can flag a pause or a gesture it clearly saw on camera. Read the feedback or listen to Percept. Then try a different opening with the same person.
 
 **1:35 · Bring it back to Vienna**
 
@@ -52,7 +52,7 @@ Give Maya time to respond.
 
 **1:05 — Review**
 
-Tap the **square** to end roleplay and release the camera. Hear Grok’s feedback from the exchange and available Percept notes. Then ask a typed or recorded follow-up.
+Tap the **square** to end roleplay and release the camera. Read Grok’s feedback or tap **Listen with Percept-1**. Close the feedback and ask a typed or recorded follow-up.
 
 > When I said “I should have told you right away,” what worked? How else could I say it?
 

@@ -46,6 +46,9 @@
       <button class="control secondary" data-action="replay" aria-label="Replay response" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.3 6M4 5v6h6"/><path d="M12 8v4l2.5 1.5"/></svg>
       </button>
+      <button class="control secondary read-feedback" data-action="read" type="button" aria-label="Read feedback" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v18H7.5A2.5 2.5 0 0 1 5 17.5zM5 5v13"/><path d="M9 7h7M9 11h7M9 15h5"/></svg><span class="end-caption">Read feedback</span>
+      </button>
       <button class="control primary" data-action="mic" aria-label="Speak" disabled>
         <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/></svg>
       </button>
@@ -78,6 +81,16 @@
       <h2 id="scenarios-title">Load Scenario</h2>
       <p class="scenario-status" role="status"></p>
       <div class="scenario-list"></div>
+    </dialog>
+    <dialog class="tool-dialog feedback-dialog" data-dialog="feedback" aria-labelledby="feedback-title">
+      <form method="dialog"><button class="dialog-close" aria-label="Close feedback">×</button></form>
+      <h2 id="feedback-title">Your feedback</h2>
+      <div class="feedback-text" tabindex="0" role="region" aria-labelledby="feedback-title"></div>
+      <div class="feedback-status" role="status"></div>
+      <div class="feedback-actions">
+        <button class="dialog-action" type="button" data-listen>Listen with Percept-1</button>
+        <button class="dialog-action quiet" type="button" data-original hidden>Show original feedback</button>
+      </div>
     </dialog>
     <dialog class="tool-dialog" data-dialog="research" aria-labelledby="research-title">
       <form method="dialog"><button class="dialog-close" aria-label="Close source search">×</button></form>

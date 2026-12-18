@@ -66,13 +66,13 @@ Double-click `Rehearse.command` or run `./Rehearse.command`. It puts `.venv/bin`
 - Allow microphone access. With live voice configured, tap the microphone to start a Percept setup session. Speak naturally and tap the square to finish and save the draft. The square also ends an optional live correction from `ready`. Replay repeats the last spoken summary.
 - Type setup, corrections and follow-up questions while idle. The microphone uses local Whisper for feedback questions only. Live Whisper transcription captures both sides of setup and roleplay in parallel.
 - The free preview in `tmp/web/practice.js` stays in prepare. It uses no AI or devices and saves no files.
-- Each live room has a mute button. Setup and correction remain camera-free. Roleplay and Retry request the camera by default. The camera button switches it off, and the square releases it. Live Percept receives video.
+- Each conversation has a mute button. Setup and correction remain camera-free. Roleplay and Retry request the camera by default. The camera button switches it off, and the square releases it. Live Percept receives video during roleplay only.
 - Loading rings show work in progress. A two-note cue marks the end of a spoken reply. Reload restores phase and sources from status. If a call drops, tap the mic to reconnect or end roleplay with the square for feedback on the available dialogue. Do not switch providers automatically.
 - The illustrated partner uses Sophie for setup and Derek for roleplay. Live mouth motion follows the remote participant’s audio level. Browser speech and preview motion use approximate timing. Keep the mouth still when reduced motion is enabled.
 - Optional tools in the top-right can search public sources after the scene is ready. Those sources are unverified, included in the counterpart brief, and cleared by a correction or new scene. A blank research query removes them.
 - To enter text, start typing while the app is idle. Enter sends the turn. Escape discards it. Use one short status label near the microphone. Keep full replies off the main screen.
 - Listen to the scenario, make any corrections and tap Play. Speak first when the green Rehearsing timer starts. A dropped call pauses it. The camera starts in the background. Live setup and roleplay use separate Percept sessions and rooms. During roleplay, Percept stays in character and waits for 1.2 seconds of silence before replying. The local Whisper transcript captures both sides for later Grok feedback.
-- Tap the square to end roleplay and get feedback. Ask questions by typing or with a recorded local Whisper turn. Tap Retry to use the same brief in a new run, or the plus button to start over. The [90-second demo](DEMO.md) includes sample lines.
+- Tap the square to end roleplay. Grok saves the feedback before you see it. Use **Read feedback** to reopen the text. **Listen with Percept-1** sends only the selected feedback or answer to a fresh audio-only room. Derek reads it without microphone or camera access. Close the dialog or tap **Stop listening** to stop playback. Ask questions by typing or with a recorded local Whisper turn. Tap Retry to use the same brief in a new run, or the plus button to start over. The [90-second demo](DEMO.md#90-second-demo) includes sample lines.
 
 ## Phases and saved files
 
@@ -95,7 +95,8 @@ A new run gets a folder when its first draft is ready. Restarting the process lo
 | `POST /api` with action `settings` | Send a `values` object with the names above. Keep provider secrets server-side after submission. Never return their values in a response. |
 | `POST /api` with `{"action":"new"}` | Stop Percept and reset the in-memory rehearsal. |
 | `POST /api` with `{"action":"voice"}` | Start a fresh Percept setup or correction session, or reconnect to an interrupted roleplay. |
-| `POST /api` with `{"action":"prepareLive","next":"start"}` | Reserve a fresh room for `voice`, `start` or `retry`. Returns a one-use `ticket` valid for 60 seconds and the browser's `live.url` and `live.token`. Send the ticket with the matching voice, Start turn or retry request. |
+| `POST /api` with `{"action":"prepareLive","next":"start"}` | Reserve a fresh room for `voice`, `start`, `retry`, `readFeedback` or `readAnswer`. Returns a one-use `ticket` valid for 60 seconds and the browser's `live.url` and `live.token`. Send the ticket with the matching request. |
+| `POST /api` with `{"action":"readFeedback"}` or `{"action":"readAnswer"}` | In feedback, read the original `feedback` or latest `reply` from server state. The browser may subscribe to audio and send the ready signal. Its token forbids publishing media. The agent sends `done` or `error` on `rehearsal.feedback`, then the browser disconnects. |
 | `POST /api` with `{"action":"finishVoice"}` | End setup or correction and draft the scene from the complete live transcript. |
 | `POST /api` with `{"action":"turn","text":"..."}` | Process text in the current phase. Play starts roleplay. The square ends it and saves feedback. |
 | `POST /api` with `{"action":"retry"}` | Start a fresh roleplay run with the same scenario and sources. |
@@ -129,10 +130,11 @@ Whisper runs locally in parallel with live setup and roleplay to transcribe both
 
 ## Checks and troubleshooting
 
-These checks run without model calls. The repository has no automated test suite. Node.js is optional for checking JavaScript syntax.
+These checks run without model calls. Node.js is optional for checking JavaScript syntax.
 
 ```sh
 .venv/bin/python -m compileall app.py rehearsal.py percept.py transcription.py settings.py
+.venv/bin/python -B -m unittest test_feedback
 git diff --check
 git check-ignore .env.local .venv/livekit.js rehearsals/example/scenario.md
 ```
