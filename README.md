@@ -1,10 +1,28 @@
 # AI Rehearsal
 
-Practise a difficult conversation out loud. The AI plays the other person. Afterwards, ask what worked and how else you could have said it.
+Everybody in life has things they dread doing — pitching in front of a full room or speaking to a friend about your feelings for them, or perhaps admitting to your parents that you have been keeping a secret for a long time.
 
-> I scratched the car Maya lent me. She doesn’t know yet. I want to tell her, apologise and offer to pay for the repair.
+And one of the issues with that is that we don't know how they're gonna react. And we only get one chance at presenting, at showing ourselves.
 
-Maya knows she lent you the car. She hears about the scratch from you.
+But what if, before it happened in real life, you could practice over and over and over and over again to make sure that any possible response was covered, to make sure that your delivery and your body language were perfect, and to be comfortable with the decision to speak up?
+
+That's exactly the premise behind Nathan Fielder's rehearsal TV show. In that case, Nathan puts a lot of effort and energy into building perfect sets and hiring actors and whatnot.
+
+But what if everybody could have their own Nathan at home? What if you, too, could rehearse, over and over and over again, any situation that you might want to?
+
+That's exactly what AI Rehearsal offers you.
+
+First, pick a scenario, thanks to Precepton One and thanks to whatever this AI thing for searching online is. It's like you explain the scenario the same way as you would explain it to a friend over the phone.
+
+Like, what do you dread? Who's involved? What's at stake? How does the other person act in general?
+
+And you get asked questions back until the scenario is perfect, until it matches the idea as much as it can.
+
+And then, once this is fixed, you go into the real practice mode thanks to the video feedback of Percepton One. You get it over and over again. And with Cockpot powering the intelligence in the back, you are able to practice, over and over again, whatever scenario you want and then get immediate feedback on it in the back afterwards.
+
+And then practice again. Practice again. Try new things. What if you did it this way instead of that way?
+
+And of course, once you are ready, the only thing left to do is to do it in real life. But for that, you don't need AI.
 
 [Setup](AGENTS.md) · [Vienna pitch](DEMO.md) · [90-second demo](DEMO.md#90-second-demo) · [Offline preview](tmp_2/README.md)
 
@@ -16,6 +34,10 @@ Double-click `Rehearse.command`, then choose how to start.
 
 - **New Scenario** — Type your situation or tap the **microphone** and describe it to Sophie. For a pitch, name your audience so Olostep can look up their public work. Tap the **square** to finish voice setup. Grok drafts and saves the scene. You can make corrections, practise now, or tap **Scenarios** to come back later.
 - **Load Scenario** — Pick a saved scene or try **Grok Build Hackathon Vienna**. Loading opens a fresh copy without calling a model or starting your devices. Your previous feedback stays in its own folder.
+
+> I scratched the car Maya lent me. She doesn’t know yet. I want to tell her, apologise and offer to pay for the repair.
+
+Maya knows she lent you the car. She hears about the scratch from you.
 
 Tap **Play** and speak first when the timer turns green. The camera starts in the background. Use the camera icon to switch it off. In the Vienna demo, pitch AI Rehearsal for two minutes and tap **Take questions** when you want the simulated judge to respond.
 
