@@ -16,12 +16,12 @@
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let phase = 'prepare', busy = false, recording = false, liveStarting = false, liveMode = false, liveMuted = false;
   let liveAvailable = false, livePurpose = '';
-  let liveAgentState = '', liveDisconnecting = false, endingLive = false, cameraEnabled = false, cameraPending = false, videoUsed = false;
+  let liveAgentState = '', liveDisconnecting = false, endingLive = false, cameraPending = false, videoUsed = false;
   let disconnectPending = false, researchPending = false, disposed = false, recorder, stream, chunks = [], liveRoom, liveTimer, liveCleanup;
   let researchGeneration = 0, speechGeneration = 0, audioContext, chimeUntil = 0, sources = [], speaking = false, lastReply = '';
   let notice = '', sceneName = 'custom', speechFrame = 0, previewSpeechFrame = 0, timerFrame = 0, timerStarted = 0, portraitMeter = 0;
   const liveTracks = new Map();
-  let agentAudioWaiter;
+  let agentAudioWaiter, liveMicrophone, cameraTrack;
 
   function announce(text) { statusText.textContent = text; }
   function setScene(scene) {
@@ -50,24 +50,34 @@
     } else setPortraitLevel(0);
     previewSpeechFrame = requestAnimationFrame(animatePreviewSpeech);
   }
+  const timerElement = document.querySelector('#timer');
+  const stageText = document.querySelector('#stage-text');
+  let elapsed = 0;
   function startTimer() {
-    if (!timerElement) return;
-    clearInterval(timerFrame); timerStarted = Date.now(); timerElement.hidden = false;
+    timerStarted = performance.now();
+    timerElement.hidden = false;
     const update = () => {
-      const seconds = Math.floor((Date.now() - timerStarted) / 1000);
-      timerElement.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      const seconds = Math.floor((elapsed + performance.now() - timerStarted) / 1000);
+      timerElement.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
     };
     update(); timerFrame = setInterval(update, 1000);
   }
   function stopTimer() {
-    clearInterval(timerFrame); timerFrame = 0; timerStarted = 0;
-    if (timerElement) { timerElement.textContent = ''; timerElement.hidden = true; }
+    if (timerFrame) elapsed += performance.now() - timerStarted;
+    clearInterval(timerFrame); timerFrame = 0;
+    timerElement.hidden = true;
   }
-  const timerElement = document.querySelector('#timer');
-  setScene('custom'); stopTimer();
+  setScene('custom');
   function sync() {
     root.dataset.phase = phase;
-    const pending = busy || liveStarting || liveDisconnecting || endingLive || disconnectPending || cameraPending || researchPending;
+    const rehearsing = phase === 'roleplay' && liveMode && !liveStarting && !endingLive && !disconnectPending;
+    if (rehearsing && !timerFrame) startTimer();
+    if (!rehearsing && timerFrame) stopTimer();
+    if (phase !== 'roleplay') elapsed = 0;
+    root.dataset.rehearsing = String(rehearsing);
+    const stage = stageLabel(rehearsing);
+    if (stageText.textContent !== stage) stageText.textContent = stage;
+    const pending = busy || liveStarting || liveDisconnecting || endingLive || disconnectPending || researchPending;
     const locked = pending || recording || liveMode;
     buttons.settings.disabled = locked;
     const waiting = pending || liveAgentState === 'thinking';
@@ -78,7 +88,8 @@
     buttons.preview.hidden = phase !== 'prepare' || toolsHidden;
     buttons.research.hidden = phase !== 'ready' || toolsHidden;
     buttons.research.dataset.linked = String(sources.length > 0);
-    buttons.camera.disabled = pending;
+    const cameraEnabled = Boolean(cameraTrack);
+    buttons.camera.disabled = pending || cameraPending;
     buttons.camera.hidden = phase !== 'roleplay' || !liveMode;
     buttons.camera.setAttribute('aria-label', `${cameraEnabled ? 'Turn camera off' : 'Turn camera on'}. Video is shared with Percept-1.`);
     buttons.camera.setAttribute('aria-pressed', String(cameraEnabled));
@@ -98,6 +109,8 @@
     buttons.phase.disabled = buttons.phase.hidden || pending || recording || speaking;
     const finishVoice = liveMode && livePurpose === 'setup';
     buttons.phase.setAttribute('aria-label', finishVoice ? 'Finish live voice' : phase === 'roleplay' ? 'End rehearsal' : 'Start rehearsal');
+    buttons.phase.title = buttons.phase.getAttribute('aria-label');
+    buttons.phase.querySelector('.end-caption').hidden = phase !== 'roleplay';
     buttons.phase.querySelector('svg').innerHTML = phase === 'roleplay' || finishVoice
       ? '<rect x="6" y="6" width="12" height="12" rx="2"/>'
       : '<path d="m9 5 10 7-10 7z"/>';
@@ -113,6 +126,14 @@
     textEntry.disabled = locked || phase === 'roleplay';
     stateLabel.textContent = textEntry.hidden ? statusLabel(waiting) : '';
   }
+  function stageLabel(rehearsing) {
+    if (liveStarting && livePurpose === 'roleplay') return 'Starting rehearsal…';
+    if (notice === 'Preparing feedback' || notice === 'Preparing scene') return notice;
+    if (phase === 'roleplay') return rehearsing ? 'Rehearsing' : 'Rehearsal paused';
+    if (phase === 'feedback') return 'Feedback';
+    if (phase === 'ready') return liveMode || liveStarting ? 'Correcting scene' : 'Scene ready';
+    return 'Setting up';
+  }
   root.addEventListener('settingssaved', event => {
     liveAvailable = event.detail.liveAvailable;
     sync();
@@ -120,6 +141,7 @@
     buttons.settings.title = liveAvailable ? 'Settings' : 'Set up live voice';
   });
   function statusLabel(waiting) {
+    if (notice && notice === stageText.textContent) return '';
     if (notice) return notice;
     if (recording) return 'Recording';
     if (liveStarting) return 'Connecting';
@@ -128,14 +150,14 @@
     if (liveMode) {
       if (speaking || liveAgentState === 'speaking') return 'Speaking';
       if (liveMuted) return 'Muted';
-      return 'Your turn';
+      return 'Listening';
     }
     if (speaking) return 'Speaking';
     if (liveMuted) return 'Muted';
-    if (phase === 'ready') return liveAvailable ? 'Press play' : 'Set up live';
+    if (phase === 'ready') return liveAvailable ? 'Press Play to rehearse' : 'Set up live';
     if (phase === 'feedback') return 'Ask a question';
     if (phase === 'roleplay') return liveAvailable ? 'Reconnect' : 'Set up live';
-    if (phase === 'prepare') return liveAvailable ? 'Live mic' : 'Set up live';
+    if (phase === 'prepare') return liveAvailable ? 'Describe your situation' : 'Type or set up live';
     return 'Speak or type';
   }
   function unlockAudio() {
@@ -185,7 +207,6 @@
   async function sendRequest(url, options, recover = true, request = {}) {
     if (busy) return;
     const command = request.text?.trim().toLowerCase();
-    if (command === 'end rehearsal') stopTimer();
     if (!endingLive) {
       notice = request.action === 'voice' ? 'Connecting' : '';
       if (phase === 'ready' && command === 'start') notice = 'Connecting';
@@ -201,14 +222,11 @@
       if (['pitch', 'car', 'custom'].includes(data.scene)) setScene(data.scene);
       const previousPhase = phase;
       if (['prepare','ready','roleplay','feedback'].includes(data.phase)) phase = data.phase;
-      if (phase === 'roleplay' && previousPhase !== 'roleplay') startTimer();
-      else if (previousPhase === 'roleplay' && phase !== 'roleplay') stopTimer();
-      if (request.action === 'new') stopTimer();
       setSources(data.sources);
       if (request.action === 'new' || previousPhase === 'ready' && data.phase === 'ready' && ['turn','finishVoice'].includes(request.action)) { researchQuery.value = ''; researchDialog.querySelector('.research-status').textContent = ''; }
       lastReply = typeof data.reply === 'string' ? data.reply : '';
       busy = false; if (!endingLive) notice = ''; sync(); announce(lastReply || 'Ready');
-      if (data.live && !endingLive) startLive(data.live);
+      if (data.live && !endingLive) await requestLive(null, data.live);
       else if (!endingLive && recover && lastReply) { if (!speak(lastReply)) chime(); }
       if (request.action === 'status' && data.liveActive) return send({action:'disconnect'}, false);
       return data;
@@ -221,10 +239,6 @@
   }
   function send(payload, recover = true) {
     return sendRequest('/api', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) }, recover, payload);
-  }
-  function requestLive(payload) {
-    if (!liveAvailable) return buttons.settings.click();
-    return send(payload);
   }
   function setSources(items) {
     sources = items.filter(item => {
@@ -267,7 +281,6 @@
         setPortraitLevel(participant.audioLevel || (participant.isSpeaking ? .45 : 0));
       }, 80);
     }
-    clearTimeout(liveTimer); liveTimer = null;
   }
   function detachAudio(track) {
     const attached = liveTracks.get(track);
@@ -287,10 +300,22 @@
       agentAudioWaiter = {room, resolve:() => { clearTimeout(timer); agentAudioWaiter = null; resolve(); }, reject:error => { clearTimeout(timer); agentAudioWaiter = null; reject(error); }};
     });
   }
+  function stopCamera() {
+    cameraTrack?.stop();
+    cameraTrack = null;
+    cameraPreview.srcObject = null; cameraPreview.hidden = true;
+  }
+  function stopLocalTracks() {
+    liveMicrophone?.then(track => track?.stop());
+    liveMicrophone = null;
+    stopCamera();
+  }
   function cleanupLive() {
     if (liveCleanup) return liveCleanup;
     clearTimeout(liveTimer); liveTimer = null; clearInterval(portraitMeter); portraitMeter = 0; setPortraitLevel(0);
     const room = liveRoom; liveRoom = null; liveMode = false; liveStarting = false; liveMuted = false; liveDisconnecting = true;
+    stopLocalTracks();
+    cameraPending = false;
     sync();
     liveCleanup = Promise.resolve().then(async () => {
       try {
@@ -298,11 +323,7 @@
         liveTracks.clear(); liveAgentState = ''; videoUsed = false; livePurpose = '';
         setPortraitLevel(0);
         if (agentAudioWaiter?.room === room) agentAudioWaiter.reject(Error('Live session closed.'));
-        cameraPreview.srcObject = null; cameraPreview.hidden = true;
-        cameraEnabled = false;
         if (room) {
-          try { await room.localParticipant.setMicrophoneEnabled(false); } catch {}
-          try { await room.localParticipant.setCameraEnabled(false); } catch {}
           try { await room.disconnect(); } catch {}
         }
       } finally { liveDisconnecting = false; liveCleanup = null; sync(); }
@@ -311,15 +332,11 @@
   }
   async function finishLiveSession(payload, label) {
     if (!liveRoom) return null;
-    if (payload.text === 'End rehearsal') stopTimer();
     clearInterval(portraitMeter); portraitMeter = 0;
     endingLive = true; notice = label; sync();
     setPortraitLevel(0);
     for (const attached of liveTracks.values()) { attached.element.muted = true; attached.element.pause(); }
-    try { await liveRoom.localParticipant.setMicrophoneEnabled(false); } catch {}
-    try { await liveRoom.localParticipant.setCameraEnabled(false); } catch {}
-    cameraEnabled = false;
-    cameraPreview.srcObject = null; cameraPreview.hidden = true;
+    stopLocalTracks();
     const result = await send(payload, false);
     await cleanupLive();
     const error = statusText.textContent;
@@ -336,18 +353,83 @@
     disconnectPending = true; notice = 'Disconnecting'; sync(); announce(reason);
     await cleanupLive();
     await send({action:'disconnect'}, false);
-    disconnectPending = false; notice = '';
-    sync(); announce('Live voice disconnected. Tap the microphone to reconnect.');
+    disconnectPending = false; notice = reason.startsWith('Allow microphone') ? 'Allow microphone' : '';
+    sync(); announce(reason);
   }
-  async function startLive(live) {
-    if (disposed || liveRoom || liveStarting || recording || liveDisconnecting || !liveAvailable) return;
-    liveStarting = true; livePurpose = phase === 'roleplay' ? 'roleplay' : 'setup'; liveAgentState = ''; sync();
+  async function requestLive(payload, live) {
+    if (!liveAvailable) return buttons.settings.click();
+    if (disposed || busy || liveRoom || liveStarting || recording || liveDisconnecting) return;
     const sdk = window.LivekitClient;
-    if (!sdk?.Room || !live?.url || !live?.token) {
-      await disconnectLive('Live connection unavailable. Check Settings and tap the microphone to try again.'); return;
-    }
+    if (!sdk?.Room) { notice = 'Live voice unavailable'; sync(); return; }
+    const next = payload?.action === 'turn' ? 'start' : payload?.action;
+    livePurpose = next === 'voice' && phase !== 'roleplay' ? 'setup' : 'roleplay';
+    liveStarting = true; liveAgentState = ''; notice = 'Connecting'; stopSpeech(); sync();
+    const started = performance.now();
+    const timing = step => console.info(`[timing] ${step} ${Math.round(performance.now() - started)}ms`);
     const room = new sdk.Room(); liveRoom = room;
-    const events = sdk.RoomEvent;
+    // Capture locally on the click. Only publish once the agent is ready.
+    liveMicrophone = sdk.createLocalAudioTrack().then(track => {
+      timing('mic ready');
+      return track;
+    }).catch(() => null);
+    try {
+      if (!live) {
+        const response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({action:'prepareLive', next})});
+        const prepared = await response.json();
+        if (liveRoom !== room) return;
+        if (!response.ok) throw Error(prepared.error || 'Live connection unavailable.');
+        timing('room reserved');
+        live = prepared.live;
+        payload = {...payload, ticket:prepared.ticket};
+      }
+      const joining = room.connect(live.url, live.token).then(() => {
+        timing('browser joined');
+        if (liveRoom !== room) return room.disconnect();
+        return true;
+      }).catch(() => false);
+      if (payload) {
+        const result = await send(payload, false);
+        if (liveRoom !== room) return;
+        if (!result?.liveActive) return cleanupLive();
+        timing('agent ready');
+      }
+      liveTimer = setTimeout(() => {
+        if (liveRoom === room) disconnectLive('Live connection timed out. Tap the microphone to reconnect.');
+      }, 20000);
+      if (!await joining || liveRoom !== room || room.state === 'disconnected') throw Error('Live connection failed.');
+      listenToRoom(room);
+      attachExistingAudio(room);
+      const mic = await liveMicrophone;
+      if (liveRoom !== room) return;
+      if (!mic) throw Error('Allow microphone access and try again.');
+      await room.localParticipant.publishTrack(mic);
+      if (liveRoom !== room) return;
+      timing('mic published');
+      await waitForAgentAudio(room);
+      if (liveRoom !== room) return;
+      if (livePurpose === 'setup') {
+        liveAgentState = 'thinking';
+        await room.localParticipant.publishData(new TextEncoder().encode('ready'), {reliable:true, topic:'rehearsal.ready'});
+        if (liveRoom !== room) return;
+      }
+      clearTimeout(liveTimer); liveTimer = null;
+      liveMuted = false; liveMode = true; liveStarting = false; notice = ''; sync();
+      timing('audio ready');
+      announce(livePurpose === 'setup' ? 'Live setup' : 'Live roleplay');
+      if (livePurpose === 'roleplay') { chime(); toggleCamera(); }
+    } catch (error) {
+      if (liveRoom !== room) return;
+      if (payload && !payload.ticket) {
+        await cleanupLive();
+        notice = 'Try again'; sync(); announce(error.message);
+      } else {
+        await disconnectLive(error.message || 'Live connection failed.');
+      }
+    }
+  }
+  function listenToRoom(room) {
+    const events = window.LivekitClient.RoomEvent;
     room.on(events.ParticipantAttributesChanged, (changes, participant) => {
       if (liveRoom !== room || !participant.identity.startsWith('rehearsal-agent-')) return;
       const state = changes['lk.agent.state'];
@@ -360,27 +442,6 @@
     room.on(events.TrackUnsubscribed, track => { if (liveRoom === room) detachAudio(track); });
     room.on(events.ParticipantDisconnected, () => { if (liveRoom === room) disconnectLive('Live voice disconnected. Tap the microphone to reconnect.'); });
     room.on(events.Disconnected, () => { if (liveRoom === room) disconnectLive('Live connection lost. Tap the microphone to reconnect.'); });
-    liveTimer = setTimeout(() => disconnectLive('Live connection timed out. Tap the microphone to reconnect.'), 20000);
-    try {
-      await room.connect(live.url, live.token);
-      if (disposed || liveRoom !== room) return;
-      attachExistingAudio(room);
-      await room.localParticipant.setMicrophoneEnabled(true);
-      if (disposed || liveRoom !== room) return;
-      liveMuted = false; liveMode = true;
-      if (livePurpose === 'setup') {
-        await waitForAgentAudio(room);
-        if (disposed || liveRoom !== room) return;
-        liveAgentState = 'thinking';
-        await room.localParticipant.publishData(new TextEncoder().encode('ready'), {reliable:true, topic:'rehearsal.ready'});
-      } else {
-        await toggleCamera();
-        if (disposed || liveRoom !== room) return;
-      }
-      if (disposed || liveRoom !== room) return;
-      liveStarting = false; sync(); announce(livePurpose === 'setup' ? 'Live setup' : 'Live roleplay');
-      if (livePurpose === 'roleplay') chime();
-    } catch { disconnectLive('Live connection failed. Tap the microphone to reconnect.'); }
   }
   function audioType() {
     return ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus']
@@ -443,7 +504,7 @@
   previewDialog.addEventListener('close', () => {
     delete previewDialog.dataset.playing;
     if (previewSpeechFrame) cancelAnimationFrame(previewSpeechFrame);
-    previewSpeechFrame = 0; setPortraitLevel(0); setScene(sceneName); stopTimer();
+    previewSpeechFrame = 0; setPortraitLevel(0); setScene(sceneName); stopTimer(); sync();
     window.practice?.stop(); previewChoices.hidden = false; previewLine.textContent = '';
     previewStart.hidden = false; previewNext.hidden = true; previewNext.textContent = 'Next question';
   });
@@ -452,7 +513,7 @@
     previewChoices.hidden = true; previewStart.hidden = true; previewNext.hidden = false;
     const mode = previewDialog.querySelector('[name="preview-scene"]:checked').value;
     window.portrait?.scene?.(mode);
-    previewDialog.dataset.playing = 'true'; startTimer();
+    previewDialog.dataset.playing = 'true'; stageText.textContent = 'Preview'; startTimer();
     if (!reduced && !previewSpeechFrame) previewSpeechFrame = requestAnimationFrame(animatePreviewSpeech);
     window.practice.start({mode, source:null, stream:null,
       onStatus: state => { if (state === 'last') previewNext.textContent = 'Finish preview'; },
@@ -462,7 +523,7 @@
   previewNext.addEventListener('click', () => {
     if (previewNext.textContent === 'Close preview') { previewDialog.close(); return; }
     if (previewNext.textContent === 'Finish preview') {
-      stopTimer();
+      stopTimer(); stageText.textContent = 'Preview finished';
       const feedback = window.practice.feedback(); previewLine.textContent = feedback.tip;
       previewNext.textContent = 'Close preview'; return;
     }
@@ -496,25 +557,32 @@
   researchDialog.querySelector('[data-research-remove]').addEventListener('click', () => { researchQuery.value = ''; searchSources('', true); });
   researchQuery.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); searchSources(researchQuery.value.trim()); } });
   async function toggleCamera() {
-    if (phase !== 'roleplay' || !liveMode || cameraPending || endingLive || liveDisconnecting) return;
+    if (phase !== 'roleplay' || !liveRoom || !liveMode || cameraPending || endingLive || liveDisconnecting) return;
     notice = ''; cameraPending = true; sync();
+    const room = liveRoom;
     try {
-      if (!liveRoom) return;
-      const options = window.LivekitClient?.VideoPresets?.h360 ? {resolution:window.LivekitClient.VideoPresets.h360.resolution} : undefined;
-      await liveRoom.localParticipant.setCameraEnabled(!cameraEnabled, options);
-      cameraEnabled = !cameraEnabled;
-      if (cameraEnabled) {
-        const track = liveRoom.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Camera)?.track;
-        if (track) { track.attach(cameraPreview); cameraPreview.hidden = false; videoUsed = true; }
-        else { await liveRoom.localParticipant.setCameraEnabled(false); cameraEnabled = false; }
+      if (cameraTrack) {
+        const previous = cameraTrack;
+        stopCamera();
+        await room.localParticipant.unpublishTrack(previous);
       } else {
-        cameraPreview.srcObject = null; cameraPreview.hidden = true;
+        const sdk = window.LivekitClient;
+        const track = await sdk.createLocalVideoTrack({resolution:sdk.VideoPresets.h360.resolution});
+        // A permission prompt can outlast the call.
+        if (liveRoom !== room || endingLive) return track.stop();
+        cameraTrack = track;
+        await room.localParticipant.publishTrack(track);
+        if (liveRoom !== room || endingLive) return;
+        track.attach(cameraPreview); cameraPreview.hidden = false;
+        videoUsed = true;
       }
     } catch {
-      cameraEnabled = false; notice = 'Camera unavailable'; sync(); announce('Camera unavailable.');
+      if (liveRoom !== room || endingLive) return;
+      stopCamera(); notice = 'Camera unavailable'; sync(); announce('Camera unavailable.');
       setTimeout(() => { if (notice === 'Camera unavailable') { notice = ''; sync(); } }, 2500);
-      try { await liveRoom?.localParticipant.setCameraEnabled(false); } catch {}
-    } finally { cameraPending = false; sync(); }
+    } finally {
+      if (liveRoom === room) { cameraPending = false; sync(); }
+    }
   }
   buttons.camera.addEventListener('click', toggleCamera);
   buttons.phase.addEventListener('click', async () => {
@@ -522,7 +590,7 @@
     if (liveMode && livePurpose === 'setup') return finishLiveSession({action:'finishVoice'}, 'Preparing scene');
     if (phase === 'roleplay') {
       if (liveMode && liveRoom) return finishLiveSession({action:'turn', text:'End rehearsal', ...(videoUsed ? {video:true} : {})}, 'Preparing feedback');
-      else { stopTimer(); send({action:'turn', text:'End rehearsal'}); }
+      else send({action:'turn', text:'End rehearsal'});
     }
     else requestLive({action:'turn', text:'Start'});
   });

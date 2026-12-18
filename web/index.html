@@ -15,7 +15,7 @@
 <body>
   <main class="studio" data-phase="prepare" aria-label="Voice rehearsal">
     <div id="portrait" aria-hidden="true"></div>
-    <span id="timer" hidden aria-hidden="true">00:00</span>
+    <div id="stage-badge"><span id="stage-text" aria-live="polite">Setting up</span><span id="timer" hidden aria-hidden="true">00:00</span></div>
     <video class="camera-preview" autoplay muted playsinline aria-label="Camera preview" hidden></video>
     <input class="text-entry" type="text" aria-label="Type a rehearsal turn" autocomplete="off" autocapitalize="sentences" hidden>
     <p class="state-label" aria-hidden="true"></p>
@@ -44,7 +44,7 @@
         <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/></svg>
       </button>
       <button class="control secondary" data-action="phase" aria-label="Start rehearsal" disabled hidden>
-        <svg class="phase-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 10 7-10 7z"/></svg>
+        <svg class="phase-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 10 7-10 7z"/></svg><span class="end-caption" hidden>End rehearsal</span>
       </button>
       <button class="control secondary new" data-action="new" aria-label="New rehearsal" disabled hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>

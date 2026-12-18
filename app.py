@@ -5,6 +5,8 @@ import argparse
 import io
 import json
 import threading
+import time
+import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -58,17 +60,42 @@ def _close_voice(state, *, interrupted=False, video=False):
         raise RuntimeError("I didn't hear a description. Please try again.")
 
 
-def _open_voice(state, *, start_scene=False):
+def _prepare_live(state, action):
+    phase = state["rehearsal"].phase
+    allowed = {"voice": ("prepare", "ready", "roleplay"), "start": ("ready",), "retry": ("feedback",)}
+    if state["live"] or phase not in allowed[action]:
+        raise RuntimeError("Live voice is unavailable in this phase.")
+    if not STATIC["/livekit.js"][0].is_file():
+        raise RuntimeError("Install the LiveKit browser client to use live voice.")
+    config = load_config()
+    if not all(config[key] for key in LIVE_KEYS):
+        raise RuntimeError("Configure live voice in Settings.")
+    room = f"rehearsal-{uuid.uuid4().hex}"
+    ticket = uuid.uuid4().hex
+    token = Percept._token(config["LIVEKIT_API_KEY"], config["LIVEKIT_API_SECRET"], room, "speaker", "Speaker")
+    state["live_ticket"] = {"request": (ticket, action, phase), "room": room, "expires": time.monotonic() + 60}
+    return {"ticket": ticket, "live": {"url": config["LIVEKIT_URL"], "token": token}}
+
+
+def _open_voice(state, *, action="voice", ticket=None):
     rehearsal = state["rehearsal"]
     if state["live"]:
         raise RuntimeError("Finish the current voice session first.")
+    start_scene = action in {"start", "retry"}
     phase = "roleplay" if start_scene else rehearsal.phase
     if phase == "feedback":
         raise RuntimeError("Use the microphone to ask a feedback question.")
     if not STATIC["/livekit.js"][0].is_file():
         raise RuntimeError("Install the LiveKit browser client to use live voice.")
     context = rehearsal.role_brief if phase == "roleplay" else rehearsal.setup_context
-    live = state["percept"].start(context, phase=phase)
+    reservation = state.pop("live_ticket", None)
+    room = None
+    if ticket is not None:
+        if (not reservation or reservation["request"] != (ticket, action, rehearsal.phase)
+                or time.monotonic() >= reservation["expires"]):
+            raise RuntimeError("Live connection expired. Try again.")
+        room = reservation["room"]
+    live = state["percept"].start(context, phase=phase, room_name=room)
     if not live:
         raise RuntimeError("Percept could not connect. Check live settings and try again.")
     # Keep the draft or feedback intact if opening a new room fails.
@@ -77,7 +104,7 @@ def _open_voice(state, *, start_scene=False):
             rehearsal.start_roleplay()
             state["reply"] = ""
         state["live"] = True
-        return _response(state, live=live)
+        return _response(state) if ticket else _response(state, live=live)
     except Exception:
         state["percept"].stop()
         state["live"] = False
@@ -100,10 +127,12 @@ def _response(state, *, include_settings=False, **extra):
     return result
 
 
-def _turn(state, text, include_observation=False):
+def _turn(state, text, include_observation=False, ticket=None):
     rehearsal = state["rehearsal"]
     if rehearsal.phase == "ready" and rehearsal.is_control(text, "start"):
-        return _open_voice(state, start_scene=True)
+        return _open_voice(state, action="start", ticket=ticket)
+    if ticket is not None:
+        raise RuntimeError("Live connection expired. Try again.")
     if state["live"]:
         if rehearsal.phase != "roleplay" or not rehearsal.is_control(text, "end rehearsal"):
             raise RuntimeError("Use the live microphone or tap the square to finish.")
@@ -258,11 +287,20 @@ class Handler(BaseHTTPRequestHandler):
             self._fail(400, "Choose a valid rehearsal action.")
             return
         action = request["action"]
+        ticket = request.get("ticket")
+        if "ticket" in request and not (type(ticket) is str and len(ticket) == 32 and (
+                action in {"voice", "retry"} or action == "turn" and type(request.get("text")) is str
+                and Rehearsal.is_control(request["text"], "start"))):
+            self._fail(400, "Invalid live connection request.")
+            return
         valid = (
-            (action in {"status", "new", "voice", "finishVoice", "disconnect", "retry"} and set(request) == {"action"})
+            (action in {"status", "new", "voice", "finishVoice", "disconnect", "retry"}
+                and set(request) in ({"action"}, {"action", "ticket"}))
+            or (action == "prepareLive" and set(request) == {"action", "next"}
+                and request["next"] in ("voice", "retry", "start"))
             or (action == "settings" and set(request) == {"action", "values"} and type(request["values"]) is dict)
             or (action == "research" and set(request) == {"action", "query"} and type(request["query"]) is str)
-            or (action == "turn" and set(request) in ({"action", "text"}, {"action", "text", "video"})
+            or (action == "turn" and set(request) in ({"action", "text"}, {"action", "text", "video"}, {"action", "text", "ticket"})
                 and type(request["text"]) is str
                 and ("video" not in request or type(request["video"]) is bool))
         )
@@ -280,22 +318,27 @@ class Handler(BaseHTTPRequestHandler):
                 state["rehearsal"] = Rehearsal()
                 state["reply"] = ""
                 state["live"] = False
+                state.pop("live_ticket", None)
             elif action == "settings":
                 if state["live"]:
                     self._fail(409, "Finish the active voice session before changing settings.")
                     return
                 try:
                     save_settings(request["values"])
+                    state.pop("live_ticket", None)
                 except ValueError as error:
                     self._fail(400, str(error))
                     return
+            elif action == "prepareLive":
+                self._json(200, _prepare_live(state, request["next"]))
+                return
             elif action == "retry":
                 if state["rehearsal"].phase != "feedback":
                     raise RuntimeError("Retry is available after feedback.")
-                self._json(200, _open_voice(state, start_scene=True))
+                self._json(200, _open_voice(state, action="retry", ticket=ticket))
                 return
             elif action == "voice":
-                self._json(200, _open_voice(state))
+                self._json(200, _open_voice(state, ticket=ticket))
                 return
             elif action == "disconnect":
                 _close_voice(state, interrupted=True)
@@ -316,6 +359,7 @@ class Handler(BaseHTTPRequestHandler):
                     state,
                     request["text"],
                     include_observation=request.get("video") is True,
+                    ticket=ticket,
                 )
                 self._json(200, result)
                 return

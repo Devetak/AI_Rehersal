@@ -12,10 +12,10 @@ Maya knows she lent you the car. She hears about the scratch from you.
 
 For a quick look, open `tmp_2/web/index.html` from your local copy and press Play. You’ll get three scripted questions without keys, a camera or a microphone.
 
-1. Double-click `Rehearse.command`. Tap **Live mic** and tell Sophie what you want to practise. Tap the **square** to finish setup. You can also type while idle.
+1. Double-click `Rehearse.command`. Tap the **microphone** and tell Sophie what you want to practise. Tap the **square** to finish setup. You can also type while idle.
 2. Grok drafts the scene. For a pitch, name your audience so Olostep can look up their public work. Listen to the summary and correct it by voice or text.
-3. Tap **Play**. Derek plays the other person in a fresh call. You speak first. The camera starts on. Tap the camera icon to turn it off.
-4. Tap the **square** for feedback. Ask Grok a follow-up or tap **Retry**. Each attempt gets its own `scenario.md` and `feedback.md` under `rehearsals/`.
+3. Tap **Play**. When the green **Rehearsing** timer appears, speak first. Derek plays the other person and waits through brief pauses. The camera starts in the background. Tap the camera icon to turn it off.
+4. Tap **End rehearsal** for feedback. Ask Grok a follow-up or tap **Retry**. Each attempt gets its own `scenario.md` and `feedback.md` under `rehearsals/`.
 
 The rings mean wait. Two notes mean it’s your turn. If a call drops, tap the mic to reconnect or the square for feedback on what you’ve said so far.
 

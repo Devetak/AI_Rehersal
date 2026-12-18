@@ -70,7 +70,7 @@ Double-click `Rehearse.command` or run `./Rehearse.command`. It puts `.venv/bin`
 - The illustrated partner uses Sophie for setup and Derek for roleplay. Live mouth motion follows the remote participant’s audio level. Browser speech and preview motion use approximate timing. Keep the mouth still when reduced motion is enabled.
 - Optional tools in the top-right can search public sources after the scene is ready. Those sources are unverified, included in the counterpart brief, and cleared by a correction or new scene. A blank research query removes them.
 - To enter text, start typing while the app is idle. Enter sends the turn. Escape discards it. Use one short status label near the microphone. Keep full replies off the main screen.
-- Listen to the scenario, make any corrections and tap Play. Speak first. Live setup and roleplay use separate Percept sessions and rooms. The local Whisper transcript captures both sides for later Grok feedback.
+- Listen to the scenario, make any corrections and tap Play. Speak first when the green Rehearsing timer starts. A dropped call pauses it. The camera starts in the background. Live setup and roleplay use separate Percept sessions and rooms. During roleplay, Percept stays in character and waits for 1.2 seconds of silence before replying. The local Whisper transcript captures both sides for later Grok feedback.
 - Tap the square to end roleplay and get feedback. Ask questions by typing or with a recorded local Whisper turn. Tap Retry to use the same brief in a new run, or the plus button to start over. The [90-second demo](DEMO.md) includes sample lines.
 
 ## Phases and saved files
@@ -94,6 +94,7 @@ A new run gets a folder when its first draft is ready. Restarting the process lo
 | `POST /api` with action `settings` | Send a `values` object with the names above. Keep provider secrets server-side after submission. Never return their values in a response. |
 | `POST /api` with `{"action":"new"}` | Stop Percept and reset the in-memory rehearsal. |
 | `POST /api` with `{"action":"voice"}` | Start a fresh Percept setup or correction session, or reconnect to an interrupted roleplay. |
+| `POST /api` with `{"action":"prepareLive","next":"start"}` | Reserve a fresh room for `voice`, `start` or `retry`. Returns a one-use `ticket` valid for 60 seconds and the browser's `live.url` and `live.token`. Send the ticket with the matching voice, Start turn or retry request. |
 | `POST /api` with `{"action":"finishVoice"}` | End setup or correction and draft the scene from the complete live transcript. |
 | `POST /api` with `{"action":"turn","text":"..."}` | Process text in the current phase. Play starts roleplay. The square ends it and saves feedback. |
 | `POST /api` with `{"action":"retry"}` | Start a fresh roleplay run with the same scenario and sources. |
@@ -101,9 +102,9 @@ A new run gets a folder when its first draft is ready. Restarting the process lo
 | `POST /audio` with raw `audio/*` bytes | Transcribe feedback questions up to 12 MiB in memory with local Whisper. |
 | `POST /api` with `{"action":"research","query":"..."}` | Research a user-named audience using Olostep. A configured `OLOSTEP_API_KEY` is required. A blank query removes sources. Status returns the current source list. |
 
-Successful responses include `phase`, `reply`, `liveAvailable` and `liveActive`. A successful live start also returns `live.url` and `live.token` once. The browser token expires in five minutes and is scoped to the new room and the `speaker` identity. Each Percept phase uses a fresh room and context. Keep provider secrets on the server. Errors return a non-2xx status and a JSON `error` message.
+Except for `prepareLive`, successful responses include `phase`, `reply`, `liveAvailable` and `liveActive`. A direct live start without a ticket also returns `live.url` and `live.token` once. The browser token expires in five minutes and is scoped to the new room and the `speaker` identity. Each Percept phase uses a fresh room and context. Keep provider secrets on the server. Errors return a non-2xx status and a JSON `error` message.
 
-After audio connects, the browser sends `ready` on data topic `rehearsal.ready` to trigger the setup facilitator's opening. Setup and roleplay use separate Percept sessions and rooms.
+On a live click the browser prepares the microphone locally and joins the reserved room while Percept starts. It publishes audio only after Percept is ready. Once both audio tracks are available, setup and corrections send `ready` on data topic `rehearsal.ready` to trigger the facilitator's opening. In roleplay the user opens. Startup timings appear in Terminal and the browser console.
 
 ## Where to make changes
 
