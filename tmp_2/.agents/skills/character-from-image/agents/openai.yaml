@@ -1,0 +1,4 @@
+interface:
+  display_name: "Character from Image"
+  short_description: "Draw an animated rehearsal partner from a photo"
+  default_prompt: "Use $character-from-image to turn this photo into an illustrated speaking character for the rehearsal preview."

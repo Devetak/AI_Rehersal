@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f4ef">
+  <title>Rehearsal — Practice a conversation</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="live.js"></script>
+  <script defer src="portrait.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body class="portrait-only">
+  <header>
+    <a class="brand" href="index.html" aria-label="Rehearsal home">
+      <svg width="30" height="28" viewBox="0 0 35 32" aria-hidden="true"><path d="M3 13v6M10 7v18M17 3v26M24 9v14M31 13v6" stroke="#c64a2b" stroke-width="4" stroke-linecap="round"/></svg>
+      <span>Rehearsal</span>
+    </a>
+    <button class="settings" id="setupButton" type="button">Set up live</button>
+  </header>
+
+  <main>
+    <section id="stage" aria-label="Rehearsal partner">
+      <div id="portrait" aria-hidden="true"></div>
+      <nav class="quick-start" aria-label="Rehearsal controls">
+        <button id="choose" type="button" aria-label="Choose a scene" title="Choose a scene">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+        </button>
+        <button id="play" type="button" aria-label="Start free preview" title="Start free preview">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.8Q7 3.4 8.3 4.2L20 11.3Q21 12 20 12.7L8.3 19.8Q7 20.6 7 19.2Z" fill="currentColor"/></svg>
+        </button>
+        <button id="configureLive" type="button" aria-label="Choose a live scene" title="Choose a live scene">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13.5" height="12" rx="3"/><path d="m15.5 10 6-3.5v11L15.5 14"/></svg>
+        </button>
+      </nav>
+      <video id="camera" autoplay muted playsinline aria-label="Your mirrored camera"></video>
+      <div class="stageTop" aria-hidden="true">
+        <span class="liveMark"><i></i><span id="cameraLabel">Preview</span></span>
+        <span id="timer">00:00</span>
+      </div>
+      <div class="stageBottom"><span id="stageCaption">Ready when you are</span></div>
+    </section>
+
+    <section class="controls" aria-label="Rehearsal setup">
+      <div id="picker">
+        <h1>Choose your scene</h1>
+        <fieldset class="scenes">
+          <legend class="sr">Choose a scene</legend>
+          <label>
+            <input name="mode" type="radio" value="pitch" checked>
+            <span class="sceneIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h18M5 4v13h14V4M9 21l3-4 3 4M8 13l3-3 2 1 3-4"/></svg></span>
+            <span class="sceneName">Investor pitch<small>Win over a skeptical seed investor.</small></span>
+            <span class="choice" aria-hidden="true"></span>
+          </label>
+          <label>
+            <input name="mode" type="radio" value="car">
+            <span class="sceneIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 10 2-5h12l2 5m-16 0h16l2 3v5H2v-5l2-3Zm1 8v2m14-2v2M5 14h2m10 0h2M2 9l2 1m16 0 2-1"/></svg></span>
+            <span class="sceneName">The borrowed car<small>Tell a friend you damaged their car.</small></span>
+            <span class="choice" aria-hidden="true"></span>
+          </label>
+          <label>
+            <input name="mode" type="radio" value="custom">
+            <span class="sceneIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 16 13-13 4 4L8 20l-5 1 1-5Zm10-10 4 4m-14 6 4 4"/></svg></span>
+            <span class="sceneName">Make your own<small>Choose the person and the moment.</small></span>
+            <span class="choice" aria-hidden="true"></span>
+          </label>
+        </fieldset>
+
+        <div id="roleField" hidden>
+          <div class="dictationRow">
+            <label for="role">Character and situation</label>
+            <button type="button" id="dictate" aria-describedby="dictation">Dictate</button>
+          </div>
+          <textarea id="role" rows="3" maxlength="1200" aria-describedby="dictation" placeholder="You're my manager. I'm asking for a raise after leading a difficult project."></textarea>
+          <small id="dictation" role="status">Whisper runs on this device. The English model downloads on first use.</small>
+        </div>
+
+        <details id="research">
+          <summary>Research a public topic <span class="optional">Optional</span></summary>
+          <div id="researchBody">
+            <label id="olostepField" hidden>Olostep API key
+              <input id="olostepKey" type="password" autocomplete="off" placeholder="Saved locally after a successful search">
+              <small><a href="https://www.olostep.com/dashboard/plans" target="_blank" rel="noopener noreferrer">Redeem event credits ↗</a> · <a href="https://www.olostep.com/dashboard/api-keys" target="_blank" rel="noopener noreferrer">Get an API key ↗</a></small>
+            </label>
+            <label for="query">Public research topic</label>
+            <div class="searchRow">
+              <input id="query" type="search" maxlength="240" autocomplete="off" placeholder="e.g. Seed funding trends in Europe" aria-describedby="searchPrivacy">
+              <button type="button" id="search">Search</button>
+            </div>
+            <small id="searchPrivacy">Only the topic goes to Olostep. Each search costs 15 credits. Starting a live call shares the excerpts with your partner.</small>
+          </div>
+          <small id="researchNote" role="status"></small>
+          <ol id="sources" class="sourceList"></ol>
+          <button type="button" id="removeResearch" class="link" hidden>Remove research</button>
+        </details>
+
+        <fieldset class="engine">
+          <legend class="sr">Choose how to rehearse</legend>
+          <label><input type="radio" name="engine" value="practice" checked><span>Local preview</span></label>
+          <label><input type="radio" name="engine" value="live"><span>Percept-1 live</span></label>
+        </fieldset>
+        <p id="hint" class="muted">A free, scripted practice. No camera or microphone needed.</p>
+        <button id="start" class="primary forward" type="button">Start preview</button>
+      </div>
+
+      <div id="session" hidden>
+        <p id="sessionTag" class="eyebrow"></p>
+        <h1 id="partner"></h1>
+        <p id="line" aria-live="polite"></p>
+        <details id="sessionSources" hidden>
+          <summary>Scene sources</summary>
+          <ol class="sourceList"></ol>
+        </details>
+        <button id="sound" class="secondary" type="button" hidden>Enable sound</button>
+        <button id="next" class="primary forward" type="button">Next question</button>
+        <button id="feedback" class="secondary" type="button">Get feedback</button>
+        <button id="end" class="link" type="button">End session</button>
+      </div>
+
+      <div id="review" hidden>
+        <p class="eyebrow">Scripted preview</p>
+        <h1 id="reviewTitle"></h1>
+        <p id="detail" class="muted"></p>
+        <h2>Try this next time</h2>
+        <p id="tip"></p>
+        <button id="again" class="primary forward" type="button">Rehearse again</button>
+      </div>
+      <p id="alert" role="alert" hidden></p>
+    </section>
+  </main>
+
+  <dialog id="setup" aria-labelledby="setupTitle">
+    <form id="settings" method="post" autocomplete="off">
+      <button type="button" id="closeSetup" aria-label="Close settings">×</button>
+      <p class="eyebrow">Optional live conversation</p>
+      <h1 id="setupTitle">Connect to Percept</h1>
+      <p>LiveKit carries your camera and microphone to Mazed. Open your <a href="https://cloud.livekit.io/" target="_blank" rel="noopener noreferrer">LiveKit Cloud project ↗</a> and go to Settings → API keys.</p>
+      <label id="mazedField" hidden>Mazed API key<input name="MAZED_API_KEY" type="password" placeholder="mzd_…" autocomplete="off"></label>
+      <label>Project URL<input required name="LIVEKIT_URL" type="url" placeholder="wss://your-project.livekit.cloud" spellcheck="false"></label>
+      <label>LiveKit API key<input required name="LIVEKIT_API_KEY" type="password" autocomplete="off" placeholder="API…"></label>
+      <label>LiveKit API secret<input required name="LIVEKIT_API_SECRET" type="password" autocomplete="off" placeholder="Paste your secret"></label>
+      <p class="muted">Saved privately on this Mac. Saving won’t start a call or use credits.</p>
+      <p id="setupError" role="alert" hidden></p>
+      <button class="primary" type="submit">Save settings</button>
+    </form>
+  </dialog>
+</body>
+</html>

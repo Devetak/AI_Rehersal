@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090807">
+  <title>Rehearsal</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/livekit.js" defer></script>
+  <script src="/practice.js" defer></script>
+  <script src="/portrait.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script src="/settings.js" defer></script>
+</head>
+<body>
+  <main class="studio" data-phase="prepare" aria-label="Voice rehearsal">
+    <div id="portrait" aria-hidden="true"></div>
+    <span id="timer" hidden aria-hidden="true">00:00</span>
+    <video class="camera-preview" autoplay muted playsinline aria-label="Camera preview" hidden></video>
+    <input class="text-entry" type="text" aria-label="Type a rehearsal turn" autocomplete="off" autocapitalize="sentences" hidden>
+    <p class="state-label" aria-hidden="true"></p>
+    <nav class="utilities" aria-label="Optional rehearsal tools">
+      <button class="control secondary" data-action="settings" type="button" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1a1.8 1.8 0 0 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .8v.2a1.8 1.8 0 0 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.8l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.8-3H4a1.8 1.8 0 0 1 0-3.6h.2a1.8 1.8 0 0 0 .8-3l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.8V2a1.8 1.8 0 0 1 3.6 0v.2a1.8 1.8 0 0 0 3 .8l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .8 3h.2a1.8 1.8 0 0 1 0 3.6H20a1.8 1.8 0 0 0-.6 2.9Z"/></svg>
+      </button>
+      <button class="control secondary" data-action="preview" aria-label="Open scripted preview" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3zM4 8h3m-3 3h3m10-6-3 3m7-3-3 3"/></svg>
+      </button>
+      <button class="control secondary research" data-action="research" aria-label="Search public sources" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><i aria-hidden="true"></i>
+      </button>
+      <span class="preview-only" hidden>Preview only</span>
+      <button class="control secondary" data-action="camera" aria-label="Turn camera on" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></svg>
+      </button>
+      <button class="control retry" data-action="retry" aria-label="Retry rehearsal" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.3 6M4 5v6h6"/></svg><span>Retry</span>
+      </button>
+    </nav>
+    <div class="controls" aria-label="Rehearsal controls">
+      <button class="control secondary" data-action="replay" aria-label="Replay response" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.3 6M4 5v6h6"/><path d="M12 8v4l2.5 1.5"/></svg>
+      </button>
+      <button class="control primary" data-action="mic" aria-label="Speak" disabled>
+        <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/></svg>
+      </button>
+      <button class="control secondary" data-action="phase" aria-label="Start rehearsal" disabled hidden>
+        <svg class="phase-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 10 7-10 7z"/></svg>
+      </button>
+      <button class="control secondary new" data-action="new" aria-label="New rehearsal" disabled hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </div>
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+    <dialog class="tool-dialog" data-dialog="preview" aria-labelledby="preview-title">
+      <form method="dialog"><button class="dialog-close" aria-label="Close scripted preview">×</button></form>
+      <h2 id="preview-title">Scripted preview</h2>
+      <fieldset class="choice-list"><legend>Choose a scene</legend>
+        <label><input type="radio" name="preview-scene" value="pitch" checked> Investor pitch</label>
+        <label><input type="radio" name="preview-scene" value="car"> Borrowed car</label>
+        <label><input type="radio" name="preview-scene" value="custom"> Custom scene</label>
+      </fieldset>
+      <p class="preview-line" aria-live="polite"></p>
+      <button class="dialog-action" data-preview-start>Start preview</button>
+      <button class="dialog-action" data-preview-next hidden>Next question</button>
+    </dialog>
+    <dialog class="tool-dialog" data-dialog="research" aria-labelledby="research-title">
+      <form method="dialog"><button class="dialog-close" aria-label="Close source search">×</button></form>
+      <h2 id="research-title">Public sources</h2>
+      <label class="search-label" for="research-query">Search topic</label>
+      <input id="research-query" type="search" maxlength="240" autocomplete="off">
+      <p class="privacy-note">Public topic only. Olostep or Grok search.</p>
+      <button class="dialog-action" data-research-search>Search</button>
+      <button class="dialog-action quiet" data-research-remove>Remove linked sources</button>
+      <ol class="source-results" aria-live="polite"></ol>
+      <p class="research-status" role="status"></p>
+    </dialog>
+    <dialog class="tool-dialog settings-dialog" data-dialog="settings" aria-labelledby="settings-title">
+      <form id="settings-form" method="post" autocomplete="off">
+        <button class="dialog-close" type="button" data-close-settings aria-label="Close settings">×</button>
+        <h2 id="settings-title">Settings</h2>
+        <label>LiveKit URL<input name="LIVEKIT_URL" type="url" autocomplete="off"></label>
+        <label>LiveKit API key<input name="LIVEKIT_API_KEY" type="password" autocomplete="new-password"></label>
+        <label>LiveKit API secret<input name="LIVEKIT_API_SECRET" type="password" autocomplete="new-password"></label>
+        <label>Mazed API key<input name="MAZED_API_KEY" type="password" autocomplete="new-password"></label>
+        <label>Olostep API key<input name="OLOSTEP_API_KEY" type="password" autocomplete="new-password"></label>
+        <p class="settings-error" role="alert" hidden></p>
+        <button class="dialog-action" type="submit">Save</button>
+      </form>
+    </dialog>
+  </main>
+</body>
+</html>
