@@ -56,7 +56,14 @@ def _close_voice(state, *, interrupted=False, video=False):
     roleplay = rehearsal.phase == "roleplay"
     if roleplay and state["percept"].questions_requested:
         rehearsal.questions = True
+    if roleplay and not interrupted and rehearsal.scene == "vienna":
+        for speaker, text in state["percept"].finish_pitch():
+            rehearsal.add_live_line(speaker, text)
+        state["percept"] = Percept()
+        state["live"] = False
+        return
     if roleplay and not interrupted:
+        state["feedback_stage"] = "Checking delivery"
         try:
             observation = state["percept"].observe_delivery(video=video)
             if observation and observation.strip():
@@ -64,6 +71,7 @@ def _close_voice(state, *, interrupted=False, video=False):
         except RuntimeError:
             # The room may have closed while its final delivery note was pending.
             pass
+        state["feedback_stage"] = "Finishing transcript"
     lines = state["percept"].stop()
     state["live"] = False
     rehearsal.add_whisper_review(state["percept"].review_lines)
@@ -156,6 +164,7 @@ def _response(state, *, include_settings=False, **extra):
     }
     if include_settings:
         result["configuredKeys"] = [key for key, value in config.items() if value]
+        result["feedbackStage"] = state.get("feedback_stage", "")
     if result["phase"] == "feedback":
         result["feedback"] = state["rehearsal"].feedback
     result.update(extra)
@@ -168,11 +177,23 @@ def _turn(state, text, include_observation=False, ticket=None):
         return _open_voice(state, action="start", ticket=ticket)
     if ticket is not None:
         raise RuntimeError("Live connection expired. Try again.")
-    if state["live"]:
-        if rehearsal.phase != "roleplay" or not rehearsal.is_control(text, "end rehearsal"):
-            raise RuntimeError("Use the live microphone or tap the square to finish.")
-        _close_voice(state, video=include_observation)
-    state["reply"] = rehearsal.turn(text)
+    ending = rehearsal.phase == "roleplay" and rehearsal.is_control(text, "end rehearsal")
+    if state["live"] and not ending:
+        raise RuntimeError("Use the live microphone or tap the square to finish.")
+    if ending:
+        started = time.monotonic()
+        try:
+            if rehearsal.scene == "vienna":
+                state["feedback_stage"] = "Pitch complete"
+            if state["live"]:
+                _close_voice(state, video=include_observation)
+            if rehearsal.scene != "vienna":
+                state["feedback_stage"] = "Writing feedback"
+            state["reply"] = rehearsal.turn(text, review_started=started)
+        finally:
+            state.pop("feedback_stage", None)
+    else:
+        state["reply"] = rehearsal.turn(text)
     return _response(state)
 
 

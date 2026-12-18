@@ -30,6 +30,7 @@
   let disconnectPending = false, researchPending = false, disposed = false, recorder, stream, chunks = [], liveRoom, liveTimer, liveCleanup;
   let researchGeneration = 0, speechGeneration = 0, audioContext, chimeUntil = 0, sources = [], speaking = false, lastReply = '';
   let notice = '', sceneName = 'custom', speechFrame = 0, previewSpeechFrame = 0, timerFrame = 0, timerStarted = 0, portraitMeter = 0;
+  let feedbackWait;
   const liveTracks = new Map();
   let agentAudioWaiter, liveMicrophone, cameraTrack;
 
@@ -174,6 +175,7 @@
     buttons.settings.title = liveAvailable ? 'Settings' : 'Set up live voice';
   });
   function statusLabel(waiting) {
+    if (feedbackWait?.stage) return `${feedbackWait.stage} · ${Math.floor((performance.now() - feedbackWait.start) / 1000)}s`;
     if (notice && notice === stageText.textContent) return '';
     if (notice) return notice;
     if (choosing) return '';
@@ -197,6 +199,21 @@
     if (phase === 'roleplay') return liveAvailable ? 'Reconnect' : 'Set up live';
     if (phase === 'prepare') return liveAvailable ? 'Speak or type your scene' : 'Type or set up live';
     return 'Speak or type';
+  }
+  function pollFeedbackProgress(wait) {
+    setTimeout(async () => {
+      if (wait !== feedbackWait) return;
+      try {
+        const response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{"action":"status"}'});
+        if (!response.ok) throw Error();
+        const {feedbackStage} = await response.json();
+        if (wait !== feedbackWait) return;
+        if (feedbackStage && wait.stage !== feedbackStage) announce(feedbackStage);
+        wait.stage = feedbackStage;
+        sync();
+      } catch {}
+      if (wait === feedbackWait) pollFeedbackProgress(wait);
+    }, 1000);
   }
   function unlockAudio() {
     const Audio = window.AudioContext || window.webkitAudioContext;
@@ -272,17 +289,24 @@
   async function sendRequest(url, options, recover = true, request = {}) {
     if (disposed || busy) return;
     const command = request.text?.trim().toLowerCase();
+    const waitsForFeedback = phase === 'roleplay' && command === 'end rehearsal';
     if (!endingLive) {
       notice = request.action === 'voice' ? 'Connecting' : '';
       if (phase === 'ready' && command === 'start') notice = 'Connecting';
-      if (phase === 'roleplay' && command === 'end rehearsal') notice = 'Preparing feedback';
+      if (waitsForFeedback) notice = 'Preparing feedback';
       if (request.action === 'retry') notice = 'Connecting';
     }
-    busy = true; stopSpeech(); sync(); announce(notice || 'Thinking');
+    busy = true;
+    if (waitsForFeedback) {
+      feedbackWait = {start:performance.now()};
+      pollFeedbackProgress(feedbackWait);
+    }
+    stopSpeech(); sync(); announce(notice || 'Thinking');
     try {
       const response = await fetch(url, options);
       const data = await response.json();
       if (disposed) return;
+      feedbackWait = null;
       if (!response.ok) throw Error(data.error || 'The rehearsal could not continue.');
       if (request.action === 'status' && data.busy) {
         notice = 'Working'; sync();
@@ -309,6 +333,7 @@
       return data;
     } catch (error) {
       if (disposed) return;
+      feedbackWait = null;
       busy = false;
       const message = error.message || 'Connection failed. Try again.';
       notice = message.includes('Percept session limit') ? 'Percept limit (5)'
@@ -754,6 +779,7 @@
   buttons.retry.addEventListener('click', () => { closeTextEntry(); requestLive({action:'retry'}); });
   function releaseDevices() {
     disposed = true;
+    feedbackWait = null;
     researchGeneration++;
     stopTimer();
     if (previewDialog.open) window.practice?.stop();

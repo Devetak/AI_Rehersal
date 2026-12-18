@@ -170,6 +170,11 @@ class Percept:
             lines, self._lines = self._lines, []
             return lines
 
+    def finish_pitch(self) -> list[tuple[str, str]]:
+        """Retire this room in the background and keep final lines for follow-ups."""
+        self.cancel()
+        return self._lines.copy()
+
     def take_questions(self) -> bool:
         """Open a gated pitch once and ask the first judge question without waiting for playback."""
         loop = self._loop
@@ -222,7 +227,7 @@ class Percept:
                 return None
             future = asyncio.run_coroutine_threadsafe(self._observe_delivery(bool(video)), loop)
             try:
-                return future.result(timeout=14)
+                return future.result(timeout=6)
             except Exception:
                 future.cancel()
                 return None
@@ -485,7 +490,9 @@ class Percept:
             return
         # Whisper can finish the last chunks while Percept describes the delivery.
         try:
-            await asyncio.wait_for(self._review_queue.join(), timeout=30)
+            wait = 3 if (self._phase == "roleplay" and any(
+                speaker == "user" and text.strip() for speaker, text in self._lines)) else 30
+            await asyncio.wait_for(self._review_queue.join(), timeout=wait)
         except asyncio.TimeoutError:
             pass
         self._review_task.cancel()
@@ -596,7 +603,7 @@ class Percept:
                     "respond exactly NO_OBSERVATION."
                 )
             )
-            await asyncio.wait_for(handle.wait_for_playout(), timeout=12)
+            await asyncio.wait_for(handle.wait_for_playout(), timeout=5)
             if handle.exception():
                 return None
             notes = [
@@ -608,10 +615,10 @@ class Percept:
             ]
             return _delivery_note(notes[-1], video) if notes else None
         except Exception:
-            if handle is not None and not handle.done():
-                handle.interrupt(force=True)
             return None
         finally:
+            if handle is not None and not handle.done():
+                handle.interrupt(force=True)
             self._observing = False
 
     @staticmethod
@@ -660,6 +667,13 @@ class Percept:
     async def _cleanup(self):
         self._stopping = True
         await self._stop_audio_capture()
+        review = asyncio.create_task(self._finish_review())
+        try:
+            await self._close_room()
+        finally:
+            await review
+
+    async def _close_room(self):
         if self._session:
             try:
                 await asyncio.wait_for(self._session.aclose(), timeout=6)
@@ -688,7 +702,6 @@ class Percept:
                 await asyncio.wait_for(self._room.disconnect(), timeout=5)
             except Exception:
                 pass
-        await self._finish_review()
 
     def _on_user_transcribed(self, event):
         if event.is_final and event.transcript.strip():

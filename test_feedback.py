@@ -9,10 +9,58 @@ from unittest.mock import patch
 from livekit import api
 
 import app
+import rehearsal
 from percept import _delivery_note
 
 
 class FeedbackTest(unittest.TestCase):
+    def test_vienna_review_and_retry(self):
+        state = app._new_state()
+        run = state["rehearsal"]
+        room = state["percept"]
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch("rehearsal._ROOT", Path(folder)),
+            patch("app.load_config", return_value=dict.fromkeys(app.LIVE_KEYS, "")),
+            patch.object(run, "_grok", return_value="Pause here.") as grok,
+            patch.object(run._cancelled, "wait") as wait,
+            patch.object(room, "observe_delivery") as observe,
+        ):
+            run.load_scenario("vienna")
+            run.start_roleplay()
+            state["live"] = True
+            room._add_line("user", "I borrowed a car.")
+            with patch("time.monotonic", side_effect=[100, 102]):
+                response = app._turn(state, "End rehearsal", include_observation=True)
+            wait.assert_called_once_with(13)
+            observe.assert_not_called()
+            grok.assert_not_called()
+            self.assertFalse(response["liveActive"])
+            self.assertIsNot(room, state["percept"])
+            self.assertEqual(response["phase"], "feedback")
+            self.assertEqual(response["reply"], response["feedback"])
+            self.assertFalse((run._run_dir / "feedback.md").exists())
+            self.assertEqual(run.turn("Where can I pause?"), "Pause here.")
+            self.assertIn("I borrowed a car.", grok.call_args.args[0])
+            self.assertIn(run.feedback, grok.call_args.args[0])
+            run.start_roleplay()
+            self.assertFalse(run.feedback)
+            path = Path(folder) / "demo" / "vienna.local.txt"
+            path.parent.mkdir()
+            path.write_text("Keep the example.")
+            self.assertEqual(run.turn("End rehearsal"), "Keep the example.")
+            grok.assert_called_once()
+
+    def test_reset_interrupts_review(self):
+        with tempfile.TemporaryDirectory() as folder, patch("rehearsal._ROOT", Path(folder)):
+            run = app.Rehearsal()
+            run.load_scenario("vienna")
+            run.start_roleplay()
+            run.cancel()
+            with self.assertRaisesRegex(RuntimeError, "reset"):
+                run.turn("End rehearsal")
+            self.assertFalse(run.feedback)
+
     def test_delivery_needs_evidence(self):
         voice = "I heard a pause after the first sentence."
         movement = "I saw you raise one hand."
@@ -34,7 +82,8 @@ class FeedbackTest(unittest.TestCase):
             patch.object(run, "_grok", side_effect=["Keep the example.", "Pause here."]),
             patch.object(state["percept"], "start", return_value={"url": "local"}) as start,
         ):
-            run.load_scenario("vienna")
+            scene = dict(rehearsal._VIENNA, counterpart="A different judge")
+            run.load_scenario(run._save_scenario(scene, new=True).name)
             run.start_roleplay()
             with self.assertRaises(RuntimeError):
                 app._prepare_live(state, "readFeedback")
