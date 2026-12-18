@@ -22,6 +22,7 @@ STATIC = {
     "/app.js": (ROOT / "web" / "app.js", "text/javascript; charset=utf-8"),
     "/style.css": (ROOT / "web" / "style.css", "text/css; charset=utf-8"),
     "/portrait.js": (ROOT / "web" / "portrait.js", "text/javascript; charset=utf-8"),
+    "/vienna.jpg": (ROOT / "web" / "vienna.jpg", "image/jpeg"),
     "/settings.js": (ROOT / "web" / "settings.js", "text/javascript; charset=utf-8"),
     "/practice.js": (ROOT / "tmp" / "web" / "practice.js", "text/javascript; charset=utf-8"),
     "/livekit.js": (ROOT / ".venv" / "livekit.js", "text/javascript; charset=utf-8"),
@@ -95,7 +96,8 @@ def _open_voice(state, *, action="voice", ticket=None):
                 or time.monotonic() >= reservation["expires"]):
             raise RuntimeError("Live connection expired. Try again.")
         room = reservation["room"]
-    live = state["percept"].start(context, phase=phase, room_name=room)
+    pitch = phase == "roleplay" and rehearsal.scene == "vienna" and (start_scene or not rehearsal.questions)
+    live = state["percept"].start(context, phase=phase, room_name=room, pitch=pitch)
     if not live:
         raise RuntimeError("Percept could not connect. Check live settings and try again.")
     # Keep the draft or feedback intact if opening a new room fails.
@@ -118,6 +120,9 @@ def _response(state, *, include_settings=False, **extra):
         "reply": state["reply"],
         "sources": state["rehearsal"].sources,
         "scene": state["rehearsal"].scene,
+        "canLoad": state["rehearsal"].can_load and not state["live"],
+        "loaded": state["rehearsal"].loaded,
+        "questions": state["rehearsal"].questions,
         "liveActive": state["live"],
         "liveAvailable": STATIC["/livekit.js"][0].is_file() and all(config[key] for key in LIVE_KEYS),
     }
@@ -294,8 +299,9 @@ class Handler(BaseHTTPRequestHandler):
             self._fail(400, "Invalid live connection request.")
             return
         valid = (
-            (action in {"status", "new", "voice", "finishVoice", "disconnect", "retry"}
+            (action in {"status", "new", "voice", "finishVoice", "disconnect", "retry", "scenarios", "questions"}
                 and set(request) in ({"action"}, {"action", "ticket"}))
+            or (action == "loadScenario" and set(request) == {"action", "id"} and type(request["id"]) is str)
             or (action == "prepareLive" and set(request) == {"action", "next"}
                 and request["next"] in ("voice", "retry", "start"))
             or (action == "settings" and set(request) == {"action", "values"} and type(request["values"]) is dict)
@@ -329,6 +335,30 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as error:
                     self._fail(400, str(error))
                     return
+            elif action in {"scenarios", "loadScenario"}:
+                rehearsal = state["rehearsal"]
+                if state["live"] or not rehearsal.can_load:
+                    self._fail(409, "Return to Scenarios before choosing another conversation.")
+                    return
+                if action == "scenarios":
+                    self._json(200, _response(state, scenarios=rehearsal.saved_scenarios()))
+                    return
+                try:
+                    state["reply"] = rehearsal.load_scenario(request["id"])
+                    state.pop("live_ticket", None)
+                except ValueError as error:
+                    self._fail(400, str(error))
+                    return
+            elif action == "questions":
+                rehearsal = state["rehearsal"]
+                if not state["live"] or rehearsal.phase != "roleplay" or rehearsal.scene != "vienna":
+                    self._fail(409, "Start the Vienna pitch before taking questions.")
+                    return
+                if not rehearsal.questions:
+                    if not state["percept"].take_questions():
+                        self._fail(409, "The pitch is disconnected. Reconnect to take questions.")
+                        return
+                    rehearsal.questions = True
             elif action == "prepareLive":
                 self._json(200, _prepare_live(state, request["next"]))
                 return

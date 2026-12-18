@@ -1,8 +1,36 @@
-# 90-second demo
+# Grok Build Hackathon Vienna
+
+Choose **Load Scenario → Grok Build Hackathon Vienna → Play**. This demo casts Elon Musk as a fictional judge, with a still illustration and the app’s standard voice. It makes no claim about the event’s actual judges.
+
+Start when the green **Pitching** clock shows **02:00**. Check your camera preview in the corner. The judge waits through pauses, even after the clock reaches zero. Tap **Take questions** to invite a question, or **End rehearsal** to go straight to feedback.
+
+## Two-minute sample pitch
+
+**0:00 · The problem**
+
+> You’ve borrowed a friend’s car and scratched the bumper. You know you need to call. You’ve spent twenty minutes rewriting the first sentence in your head. What you can’t practise alone is the moment your friend says, “When were you going to tell me?”
+
+**0:25 · Show the product**
+
+> That’s why I built AI Rehearsal. You describe the conversation out loud. Grok Build turns it into a scenario and separates what you know from what your friend knows. You can correct the draft or save it and come back later.
+>
+> When you press Play, your friend knows she lent you the car. She only finds out about the scratch when you tell her. You can pause, start over mid-sentence, and hear how she reacts. The coaching waits until you finish.
+
+**1:05 · Explain how it works**
+
+> Percept handles the live conversation over LiveKit. Whisper transcribes both sides locally. When you stop, Grok Build looks at what you wanted to accomplish and what you actually said. You can ask, “Where did I sound like I was making excuses?” Then hit Retry and try a different opening with the same person.
+
+**1:35 · Bring it back to Vienna**
+
+> The conversation I wanted to practise today was this one. So I loaded a two-minute pitch, put a simulated judge on screen, and got ready for the first question. Think of one conversation you’ve been putting off. What would you say if you could try it once before it counted?
+
+Tap **Take questions**. Answer the judge, then tap **End rehearsal**. Ask Grok, “Which part of my pitch needed a concrete example?” Tap **Retry** for a fresh two minutes.
+
+## 90-second demo
 
 **0:00 — Set up**
 
-Tap the microphone to start the live Percept facilitator when configured.
+Choose **New Scenario** and tap the microphone to start the live Percept facilitator when configured.
 
 > I scratched the rear bumper of the car my friend Maya lent me. She doesn’t know yet. I want to apologise and agree on a repair. I don’t know the cost.
 

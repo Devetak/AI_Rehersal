@@ -22,6 +22,29 @@ _FIELDS = (
     "goal", "setting", "relationship", "user_knows", "user_suspects",
     "counterpart", "counterpart_knows", "role_brief", "opening", "stakes",
 )
+_VIENNA = {
+    "goal": "Pitch AI Rehearsal in two minutes. Show how Grok Build helps a user practise a difficult "
+            "conversation, then answer a judge's question.",
+    "setting": "A fictional judging conversation at the Grok Build Hackathon Vienna.",
+    "relationship": "Hackathon participant and fictional judge Elon Musk. They have not met.",
+    "user_knows": "Grok Build drafts the scenario and gives feedback after the conversation. Percept "
+                  "plays the other person over LiveKit. Whisper transcribes both sides locally.",
+    "user_suspects": "",
+    "counterpart": "Elon Musk, portrayed as a fictional hackathon judge",
+    "counterpart_knows": "You are judging a two-minute pitch at the Grok Build Hackathon Vienna. "
+                         "You have no prior knowledge of the speaker's project.",
+    "role_brief": "Listen silently until invited to ask questions, even during long pauses. Then ask "
+                  "one short, direct question about a concrete claim from the pitch. Be curious about "
+                  "what actually works and how the speaker knows. Stay in character. Never coach or score.",
+    "opening": "You borrowed a friend's car and scratched the bumper. How would you practise that call?",
+    "stakes": "Communicate a useful product clearly under a short pitch deadline.",
+}
+_HEADINGS = (
+    "**User goal:** ", "**Setting:** ", "**Relationship:** ", "## What the user knows\n",
+    "## What the user only suspects\n", "## The other person\n**Who:** ",
+    "**What they know at the outset:** ", "## Role brief\n", "## Opening\n", "## Stakes\n",
+)
+_RUN_ID = re.compile(r"\d{4}-\d{2}-\d{2}-\d{6}-[A-Za-z0-9_-]+\Z")
 _SCHEMA = {
     "type": "object",
     "properties": {
@@ -73,18 +96,10 @@ def _scenario_prompt(history: list[dict[str, str]], previous: dict[str, str] | N
 
 
 def _markdown(scenario: dict[str, str], sources: list[dict[str, str]] | None = None) -> str:
-    text = (
-        f"# Rehearsal scenario\n\n**User goal:** {scenario['goal'] or 'Not established.'}\n\n"
-        f"**Setting:** {scenario['setting'] or 'Not established.'}\n\n"
-        f"**Relationship:** {scenario['relationship'] or 'Not established.'}\n\n"
-        f"## What the user knows\n{scenario['user_knows'] or 'Not established.'}\n\n"
-        f"## What the user only suspects\n{scenario['user_suspects'] or 'Nothing established.'}\n\n"
-        f"## The other person\n**Who:** {scenario['counterpart'] or 'Not established.'}\n\n"
-        f"**What they know at the outset:** {scenario['counterpart_knows'] or 'Not established.'}\n\n"
-        f"## Role brief\n{scenario['role_brief'] or 'Not established.'}\n\n"
-        f"## Opening\n{scenario['opening'] or 'Not established.'}\n\n"
-        f"## Stakes\n{scenario['stakes'] or 'Not established.'}\n"
-    )
+    text = "# Rehearsal scenario\n\n" + "\n\n".join(
+        heading + (scenario[key] or ("Nothing established." if key == "user_suspects" else "Not established."))
+        for key, heading in zip(_FIELDS, _HEADINGS)
+    ) + "\n"
     if sources:
         text += "\n## Public references (unverified)\n"
         for index, source in enumerate(sources, 1):
@@ -95,6 +110,39 @@ def _markdown(scenario: dict[str, str], sources: list[dict[str, str]] | None = N
                 f"    Description: {source['description']}\n"
             )
     return text
+
+
+def _read_scenario(path: Path) -> tuple[dict[str, str], list[dict[str, str]]]:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 32_768:
+        raise ValueError("Scenario is unavailable.")
+    text = path.read_text(encoding="utf-8")
+    body, _, refs = text.removeprefix("# Rehearsal scenario\n\n").partition(
+        "\n## Public references (unverified)\n"
+    )
+    scenario = {}
+    # Read in reverse so each heading delimits the value that follows it.
+    for key, heading in zip(reversed(_FIELDS), reversed(_HEADINGS)):
+        body, separator, value = body.rpartition(heading)
+        if not separator or any(other in value for other in _HEADINGS):
+            raise ValueError("Scenario is invalid.")
+        value = value.strip()
+        empty = "Nothing established." if key == "user_suspects" else "Not established."
+        scenario[key] = "" if value == empty else value
+    if not all(scenario[key].strip() for key in ("goal", "counterpart", "role_brief")):
+        raise ValueError("Scenario is invalid.")
+    sources = []
+    if refs:
+        blocks = refs.split("\n    Source ")
+        if blocks[0] or len(blocks) == 1:
+            raise ValueError("Scenario is invalid.")
+        for index, block in enumerate(blocks[1:], 1):
+            match = re.fullmatch(rf"{index}\n    Title: ([^\n]*)\n    Link: ([^\n]*)\n    Description: ([^\n]*)\n", block)
+            if not match:
+                raise ValueError("Scenario is invalid.")
+            sources.append(dict(zip(("title", "url", "description"), match.groups())))
+    if len(sources) > 3 or _clean_sources(sources) != sources or _markdown(scenario, sources) != text:
+        raise ValueError("Scenario is invalid.")
+    return scenario, sources
 
 
 def _source_text(value: str, limit: int) -> str:
@@ -147,6 +195,8 @@ class Rehearsal:
         self.sources: list[dict[str, str]] = []
         self._observation: str | None = None
         self._whisper_review = []
+        self.loaded = False
+        self.questions = False
         self._check()
 
     def _check(self) -> None:
@@ -157,10 +207,67 @@ class Rehearsal:
         assert len(self.sources) <= 3
 
     @property
+    def can_load(self) -> bool:
+        return self.phase == "prepare" and not self._history
+
+    @staticmethod
+    def saved_scenarios() -> list[dict[str, str]]:
+        items = [{"id": "vienna", "counterpart": _VIENNA["counterpart"], "goal": _VIENNA["goal"]}]
+        parent = _ROOT / "rehearsals"
+        if not parent.is_dir() or parent.is_symlink():
+            return items
+        seen = {_markdown(_VIENNA)}
+        for folder in sorted(parent.iterdir(), reverse=True):
+            if (not _RUN_ID.fullmatch(folder.name)
+                    or folder.is_symlink() or not folder.is_dir()):
+                continue
+            try:
+                scenario, sources = _read_scenario(folder / "scenario.md")
+                content = _markdown(scenario, sources)
+                if content in seen:
+                    continue
+                seen.add(content)
+                items.append({"id": folder.name,
+                              "counterpart": _source_text(scenario["counterpart"], 80) or "Other person",
+                              "goal": _source_text(scenario["goal"], 120) or "Conversation rehearsal"})
+            except (OSError, UnicodeError, ValueError):
+                continue
+        return items
+
+    def load_scenario(self, run_id: str) -> str:
+        if not self.can_load:
+            raise RuntimeError("Start a new rehearsal before loading a scenario.")
+        if run_id == "vienna":
+            scenario, sources = _VIENNA.copy(), []
+        else:
+            if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
+                raise ValueError("Scenario is unavailable.")
+            parent = _ROOT / "rehearsals"
+            folder = parent / run_id
+            if parent.is_symlink() or folder.is_symlink() or not folder.is_dir():
+                raise ValueError("Scenario is unavailable.")
+            try:
+                scenario, sources = _read_scenario(folder / "scenario.md")
+            except (OSError, UnicodeError) as exc:
+                raise ValueError("Scenario is unavailable.") from exc
+        run_dir = self._save_scenario(scenario, new=True, sources=sources)
+        self._scenario, self._run_dir, self.phase = scenario, run_dir, "ready"
+        self.sources = sources
+        self.loaded = True
+        self._check()
+        if self.scene == "vienna":
+            return ("You have two minutes to pitch AI Rehearsal to a simulated Elon Musk at the "
+                    "Grok Build Hackathon Vienna. Tap Play to start, then Take questions when you finish.")
+        return (f"You will practise with {_source_text(scenario['counterpart'], 80)}. "
+                f"{_source_text(scenario['goal'], 160).rstrip('.')}. Tap Play when you're ready.")
+
+    @property
     def scene(self) -> str:
         """Choose the portrait background without changing the roleplay brief."""
         if not self._scenario:
             return "pitch"
+        if self._scenario == _VIENNA:
+            return "vienna"
         context = " ".join(self._scenario[k] for k in ("goal", "setting", "counterpart")).casefold()
         if re.search(r"\b(pitch|investors?|fundraising|venture capital)\b", context):
             return "pitch"
@@ -334,6 +441,8 @@ class Rehearsal:
         sources = self.sources if sources is None else sources
         if new:
             parent = _ROOT / "rehearsals"
+            if parent.is_symlink():
+                raise OSError("The rehearsal folder cannot be a symbolic link.")
             parent.mkdir(parents=True, exist_ok=True)
             stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S-")
             run_dir = Path(tempfile.mkdtemp(prefix=stamp, dir=parent))
@@ -402,6 +511,7 @@ class Rehearsal:
         if self.phase == "feedback":
             self._run_dir = self._save_scenario(self._scenario, new=True)
         self.phase = "roleplay"
+        self.questions = False
         self._dialogue = []
         self._followups = []
         self._observation = None

@@ -32,13 +32,14 @@ class RoleplayAgent(Agent):
 
     def speech_created(self, event):
         # Cancel before LiveKit can add an unheard reply to the dialogue.
-        if not event.user_initiated and self._reply_after is None:
+        if not self._percept._observing and (self._percept._pitch_waiting or
+                not event.user_initiated and self._reply_after is None):
             event.speech_handle.interrupt()
 
     def realtime_audio_output_node(self, audio, model_settings):
         if self._percept._observing:
             return audio
-        deadline = self._reply_after
+        deadline = None if self._percept._pitch_waiting else self._reply_after
 
         async def gated_audio():
             if deadline is None:
@@ -67,6 +68,8 @@ class Percept:
         self._lines = []
         self._stopping = False
         self._observing = False
+        self._pitch_waiting = False
+        self._questions_requested = False
         self._phase = "roleplay"
         self._opening_started = False
         self._opening_task = None
@@ -79,7 +82,7 @@ class Percept:
         self._audio_tasks = set()
         self._capture_active = False
 
-    def start(self, brief: str, *, phase="roleplay", room_name=None) -> dict | None:
+    def start(self, brief: str, *, phase="roleplay", room_name=None, pitch=False) -> dict | None:
         if phase not in {"prepare", "ready", "roleplay"}:
             return None
         with self._lock:
@@ -88,6 +91,8 @@ class Percept:
             self.review_lines = []
             self._review_records = []
             self._phase = phase
+            self._pitch_waiting = bool(pitch and phase == "roleplay")
+            self._questions_requested = False
             self._opening_started = False
             self._opening_task = None
             try:
@@ -112,6 +117,34 @@ class Percept:
             self._stop_locked()
             lines, self._lines = self._lines, []
             return lines
+
+    def take_questions(self) -> bool:
+        """Open a gated pitch once and ask the first judge question without waiting for playback."""
+        loop = self._loop
+        if (not self._pitch_waiting or self._questions_requested or self._stopping
+                or not loop or not loop.is_running() or not self._session):
+            return False
+        self._questions_requested = True
+        try:
+            loop.call_soon_threadsafe(self._open_questions)
+        except RuntimeError:
+            return False
+        return True
+
+    def _open_questions(self):
+        if (not self._session or self._stopping or self._close_event.is_set()
+                or not self._pitch_waiting):
+            return
+        self._pitch_waiting = False
+        self._session.current_agent._reply_after = time.monotonic()
+        try:
+            self._session.generate_reply(instructions=(
+                "As the judge, ask one short in-character question about a concrete point in the pitch "
+                "you just heard. If no claim is clear, ask what result the speaker wants. "
+                "Do not coach, evaluate, or suggest wording."
+            ))
+        except RuntimeError:
+            pass  # The room may close after the click is queued.
 
     def observe_delivery(self, video: bool = False) -> str | None:
         """Ask Percept for a brief delivery note before disconnect."""
@@ -549,7 +582,7 @@ class Percept:
 
     def _on_conversation_item(self, event):
         item = event.item
-        if (not self._observing and getattr(item, "type", None) == "message"
+        if (not self._observing and not self._pitch_waiting and getattr(item, "type", None) == "message"
                 and item.role == "assistant"):
             self._add_line("counterpart", item.text_content or "")
 

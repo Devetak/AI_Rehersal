@@ -6,16 +6,20 @@ Practise a difficult conversation out loud. The AI plays the other person. After
 
 Maya knows she lent you the car. She hears about the scratch from you.
 
-[Setup](AGENTS.md) · [90-second demo](DEMO.md) · [Offline preview](tmp_2/README.md)
+[Setup](AGENTS.md) · [Vienna pitch](DEMO.md) · [90-second demo](DEMO.md#90-second-demo) · [Offline preview](tmp_2/README.md)
 
 ## Start here
 
 For a quick look, open `tmp_2/web/index.html` from your local copy and press Play. You’ll get three scripted questions without keys, a camera or a microphone.
 
-1. Double-click `Rehearse.command`. Tap the **microphone** and tell Sophie what you want to practise. Tap the **square** to finish setup. You can also type while idle.
-2. Grok drafts the scene. For a pitch, name your audience so Olostep can look up their public work. Listen to the summary and correct it by voice or text.
-3. Tap **Play**. When the green **Rehearsing** timer appears, speak first. Derek plays the other person and waits through brief pauses. The camera starts in the background. Tap the camera icon to turn it off.
-4. Tap **End rehearsal** for feedback. Ask Grok a follow-up or tap **Retry**. Each attempt gets its own `scenario.md` and `feedback.md` under `rehearsals/`.
+Double-click `Rehearse.command`, then choose how to start.
+
+- **New Scenario** — Type your situation or tap the **microphone** and describe it to Sophie. For a pitch, name your audience so Olostep can look up their public work. Tap the **square** to finish voice setup. Grok drafts and saves the scene. You can make corrections, practise now, or tap **Scenarios** to come back later.
+- **Load Scenario** — Pick a saved scene or try **Grok Build Hackathon Vienna**. Loading opens a fresh copy without calling a model or starting your devices. Your previous feedback stays in its own folder.
+
+Tap **Play** and speak first when the timer turns green. The camera starts in the background. Use the camera icon to switch it off. In the Vienna demo, pitch AI Rehearsal for two minutes and tap **Take questions** when you want the simulated judge to respond.
+
+Tap **End rehearsal** for feedback. Ask Grok a follow-up or tap **Retry**. Each attempt gets its own `scenario.md` and `feedback.md` under `rehearsals/`.
 
 The rings mean wait. Two notes mean it’s your turn. If a call drops, tap the mic to reconnect or the square for feedback on what you’ve said so far.
 

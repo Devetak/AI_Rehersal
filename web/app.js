@@ -5,6 +5,9 @@
   const stateLabel = document.querySelector('.state-label');
   const cameraPreview = document.querySelector('.camera-preview');
   const previewDialog = document.querySelector('[data-dialog="preview"]');
+  const scenarioDialog = document.querySelector('[data-dialog="scenarios"]');
+  const scenarioList = scenarioDialog.querySelector('.scenario-list');
+  const scenarioStatus = scenarioDialog.querySelector('.scenario-status');
   const researchDialog = document.querySelector('[data-dialog="research"]');
   const previewLine = previewDialog.querySelector('.preview-line');
   const previewChoices = previewDialog.querySelector('.choice-list');
@@ -14,6 +17,7 @@
   const sourceResults = researchDialog.querySelector('.source-results');
   const buttons = Object.fromEntries([...document.querySelectorAll('[data-action]')].map(b => [b.dataset.action, b]));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let choosing = true, loaded = false, questions = false;
   let phase = 'prepare', busy = false, recording = false, liveStarting = false, liveMode = false, liveMuted = false;
   let liveAvailable = false, livePurpose = '';
   let liveAgentState = '', liveDisconnecting = false, endingLive = false, cameraPending = false, videoUsed = false;
@@ -25,7 +29,7 @@
 
   function announce(text) { statusText.textContent = text; }
   function setScene(scene) {
-    if (!['pitch', 'car', 'custom'].includes(scene)) return;
+    if (!['pitch', 'car', 'custom', 'vienna'].includes(scene)) return;
     sceneName = scene;
     window.portrait?.scene?.(scene);
   }
@@ -57,7 +61,8 @@
     timerStarted = performance.now();
     timerElement.hidden = false;
     const update = () => {
-      const seconds = Math.floor((elapsed + performance.now() - timerStarted) / 1000);
+      const total = Math.floor((elapsed + performance.now() - timerStarted) / 1000);
+      const seconds = sceneName === 'vienna' ? Math.max(0, 120 - total) : total;
       timerElement.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
     };
     update(); timerFrame = setInterval(update, 1000);
@@ -71,14 +76,23 @@
   function sync() {
     root.dataset.phase = phase;
     const rehearsing = phase === 'roleplay' && liveMode && !liveStarting && !endingLive && !disconnectPending;
-    if (rehearsing && !timerFrame) startTimer();
-    if (!rehearsing && timerFrame) stopTimer();
+    const timing = rehearsing && !questions;
+    if (timing && !timerFrame) startTimer();
+    if (!timing && timerFrame) stopTimer();
     if (phase !== 'roleplay') elapsed = 0;
     root.dataset.rehearsing = String(rehearsing);
     const stage = stageLabel(rehearsing);
     if (stageText.textContent !== stage) stageText.textContent = stage;
     const pending = busy || liveStarting || liveDisconnecting || endingLive || disconnectPending || researchPending;
     const locked = pending || recording || liveMode;
+    const practice = loaded && phase === 'ready';
+    const pitching = rehearsing && sceneName === 'vienna' && !questions;
+    root.toggleAttribute('data-choosing', choosing);
+    root.toggleAttribute('data-practice', practice);
+    buttons.create.disabled = buttons.load.disabled = locked;
+    buttons.home.hidden = choosing || locked || !['prepare', 'ready'].includes(phase);
+    buttons.questions.hidden = !pitching;
+    buttons.questions.disabled = pending;
     buttons.settings.disabled = locked;
     const waiting = pending || liveAgentState === 'thinking';
     root.dataset.waiting = String(waiting);
@@ -103,7 +117,9 @@
       ? '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8M4 4l16 16"/>'
       : recording ? '<rect x="6" y="6" width="12" height="12" rx="2"/>'
       : '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/>';
-    buttons.mic.disabled = pending;
+    buttons.mic.hidden = practice;
+    buttons.mic.disabled = pending || choosing || practice;
+    buttons.replay.hidden = pitching;
     buttons.replay.disabled = locked || !lastReply;
     buttons.phase.hidden = phase === 'feedback' || phase === 'prepare' && !(liveMode && livePurpose === 'setup');
     buttons.phase.disabled = buttons.phase.hidden || pending || recording || speaking;
@@ -123,15 +139,21 @@
     researchDialog.querySelector('#research-query').disabled = researchPending;
     researchDialog.querySelector('[data-research-search]').disabled = researchPending;
     researchDialog.querySelector('[data-research-remove]').disabled = researchPending || !sources.length;
-    textEntry.disabled = locked || phase === 'roleplay';
+    textEntry.disabled = choosing || practice || locked || phase === 'roleplay';
     stateLabel.textContent = textEntry.hidden ? statusLabel(waiting) : '';
   }
   function stageLabel(rehearsing) {
+    if (choosing) return 'Choose a scenario';
     if (liveStarting && livePurpose === 'roleplay') return 'Starting rehearsal…';
     if (notice === 'Preparing feedback' || notice === 'Preparing scene') return notice;
+    if (rehearsing && sceneName === 'vienna') return questions ? 'Judge Q&A' : 'Pitching';
     if (phase === 'roleplay') return rehearsing ? 'Rehearsing' : 'Rehearsal paused';
     if (phase === 'feedback') return 'Feedback';
-    if (phase === 'ready') return liveMode || liveStarting ? 'Correcting scene' : 'Scene ready';
+    if (phase === 'ready') {
+      if (liveMode || liveStarting) return 'Correcting scene';
+      if (!loaded) return 'Scenario saved';
+      return sceneName === 'vienna' ? 'Vienna · 2 min pitch' : 'Ready to rehearse';
+    }
     return 'Setting up';
   }
   root.addEventListener('settingssaved', event => {
@@ -143,9 +165,11 @@
   function statusLabel(waiting) {
     if (notice && notice === stageText.textContent) return '';
     if (notice) return notice;
+    if (choosing) return '';
     if (recording) return 'Recording';
     if (liveStarting) return 'Connecting';
     if (researchPending) return 'Searching';
+    if (liveMode && sceneName === 'vienna' && !questions && !busy) return liveMuted ? 'Muted' : 'Listening';
     if (waiting) return 'Thinking';
     if (liveMode) {
       if (speaking || liveAgentState === 'speaking') return 'Speaking';
@@ -154,10 +178,13 @@
     }
     if (speaking) return 'Speaking';
     if (liveMuted) return 'Muted';
-    if (phase === 'ready') return liveAvailable ? 'Press Play to rehearse' : 'Set up live';
+    if (phase === 'ready') {
+      if (!liveAvailable) return 'Set up live';
+      return sceneName === 'vienna' ? 'Play to pitch AI Rehearsal' : 'Press Play to rehearse';
+    }
     if (phase === 'feedback') return 'Ask a question';
     if (phase === 'roleplay') return liveAvailable ? 'Reconnect' : 'Set up live';
-    if (phase === 'prepare') return liveAvailable ? 'Describe your situation' : 'Type or set up live';
+    if (phase === 'prepare') return liveAvailable ? 'Speak or type your scene' : 'Type or set up live';
     return 'Speak or type';
   }
   function unlockAudio() {
@@ -219,7 +246,11 @@
       const data = await response.json();
       if (!response.ok) throw Error(data.error || 'The rehearsal could not continue.');
       if (typeof data.liveAvailable === 'boolean') liveAvailable = data.liveAvailable;
-      if (['pitch', 'car', 'custom'].includes(data.scene)) setScene(data.scene);
+      setScene(data.scene);
+      if (request.action === 'status' || request.action === 'new') choosing = data.canLoad;
+      if (request.action === 'loadScenario') choosing = false;
+      loaded = data.loaded;
+      questions = data.questions;
       const previousPhase = phase;
       if (['prepare','ready','roleplay','feedback'].includes(data.phase)) phase = data.phase;
       setSources(data.sources);
@@ -253,6 +284,39 @@
     sync();
   }
   function closeTextEntry() { textEntry.value = ''; textEntry.hidden = true; }
+  buttons.home.addEventListener('click', () => { closeTextEntry(); send({action:'new'}, false); });
+  buttons.create.addEventListener('click', () => {
+    choosing = false; notice = ''; sync(); announce('Describe your situation by voice or text.');
+  });
+  buttons.load.addEventListener('click', async () => {
+    scenarioList.replaceChildren();
+    scenarioStatus.textContent = 'Loading…';
+    scenarioDialog.showModal();
+    const data = await send({action:'scenarios'}, false);
+    if (!scenarioDialog.open) return;
+    scenarioStatus.textContent = data ? '' : statusText.textContent;
+    for (const {id, counterpart, goal} of data?.scenarios || []) {
+      const button = document.createElement('button');
+      const title = document.createElement('strong'), detail = document.createElement('span');
+      button.type = 'button';
+      if (id === 'vienna') {
+        button.dataset.demo = '';
+        title.textContent = 'Grok Build Hackathon Vienna';
+        detail.textContent = 'Demo · 2 min pitch · Elon Musk (simulated judge)';
+      } else {
+        title.textContent = goal;
+        detail.textContent = `${counterpart} · ${id.slice(0, 10)} ${id.slice(11, 13)}:${id.slice(13, 15)}`;
+      }
+      button.append(title, detail);
+      button.addEventListener('click', async () => {
+        if (busy) return;
+        scenarioStatus.textContent = '';
+        if (await send({action:'loadScenario', id}, false)) scenarioDialog.close();
+        else scenarioStatus.textContent = statusText.textContent;
+      });
+      scenarioList.append(button);
+    }
+  });
   addEventListener('keydown', event => {
     if (document.querySelector('dialog[open]') || textEntry.disabled) return;
     if (event.metaKey || event.ctrlKey || event.altKey || event.key === ' ' || event.key.length !== 1) return;
@@ -435,7 +499,8 @@
       const state = changes['lk.agent.state'];
       if (state) {
         const previous = liveAgentState; liveAgentState = state; sync();
-        if (previous === 'speaking' && state === 'listening' && !room.localParticipant.isSpeaking && !endingLive) chime();
+        if (previous === 'speaking' && state === 'listening' && !room.localParticipant.isSpeaking && !endingLive
+            && (sceneName !== 'vienna' || questions)) chime();
       }
     });
     room.on(events.TrackSubscribed, (track, _publication, participant) => { if (liveRoom === room) attachAudio(track, participant); });
@@ -564,6 +629,7 @@
       if (cameraTrack) {
         const previous = cameraTrack;
         stopCamera();
+        sync();
         await room.localParticipant.unpublishTrack(previous);
       } else {
         const sdk = window.LivekitClient;
@@ -572,7 +638,11 @@
         if (liveRoom !== room || endingLive) return track.stop();
         cameraTrack = track;
         await room.localParticipant.publishTrack(track);
-        if (liveRoom !== room || endingLive) return;
+        if (liveRoom !== room || endingLive) {
+          track.stop();
+          await room.localParticipant.unpublishTrack(track);
+          return;
+        }
         track.attach(cameraPreview); cameraPreview.hidden = false;
         videoUsed = true;
       }
@@ -585,6 +655,7 @@
     }
   }
   buttons.camera.addEventListener('click', toggleCamera);
+  buttons.questions.addEventListener('click', () => send({action:'questions'}, false));
   buttons.phase.addEventListener('click', async () => {
     closeTextEntry();
     if (liveMode && livePurpose === 'setup') return finishLiveSession({action:'finishVoice'}, 'Preparing scene');

@@ -62,6 +62,7 @@ The gear opens the same settings in the app. A configured field shows its status
 
 Double-click `Rehearse.command` or run `./Rehearse.command`. It puts `.venv/bin` first on PATH and starts `.venv/bin/python -B app.py --open`. The `-B` flag prevents Python from writing bytecode into the demo folders. The server prints a URL on `127.0.0.1` with a free port and opens the default browser. Use one tab per server. Keep Terminal open and press Ctrl+C there to stop the server.
 
+- Choose **New Scenario** for setup or **Load Scenario** to practise a saved scene in a fresh run. The built-in **Grok Build Hackathon Vienna** demo has a still illustration of a fictional judge, a two-minute countdown and a **Take questions** button. Keep the judge silent until the user taps it, even at zero.
 - Allow microphone access. With live voice configured, tap the microphone to start a Percept setup session. Speak naturally and tap the square to finish and save the draft. The square also ends an optional live correction from `ready`. Replay repeats the last spoken summary.
 - Type setup, corrections and follow-up questions while idle. The microphone uses local Whisper for feedback questions only. Live Whisper transcription captures both sides of setup and roleplay in parallel.
 - The free preview in `tmp/web/practice.js` stays in prepare. It uses no AI or devices and saves no files.
@@ -86,7 +87,7 @@ A new run gets a folder when its first draft is ready. Restarting the process lo
 
 ## Local API
 
-`app.py` serves only `/`, `/app.js`, `/style.css`, `/portrait.js`, `/settings.js`, `/practice.js` and `/livekit.js` plus two POST routes. Keep the exact host and same-origin checks. POST requests require an `Origin` header matching the printed URL without the trailing slash. Send `application/json` to `/api` with a maximum body of 16 KiB. Only one request can change the session at a time.
+`app.py` serves only `/`, `/app.js`, `/style.css`, `/portrait.js`, `/vienna.jpg`, `/settings.js`, `/practice.js` and `/livekit.js` plus two POST routes. Keep the exact host and same-origin checks. POST requests require an `Origin` header matching the printed URL without the trailing slash. Send `application/json` to `/api` with a maximum body of 16 KiB. Only one request can change the session at a time.
 
 | Request | Action |
 | --- | --- |
@@ -98,6 +99,9 @@ A new run gets a folder when its first draft is ready. Restarting the process lo
 | `POST /api` with `{"action":"finishVoice"}` | End setup or correction and draft the scene from the complete live transcript. |
 | `POST /api` with `{"action":"turn","text":"..."}` | Process text in the current phase. Play starts roleplay. The square ends it and saves feedback. |
 | `POST /api` with `{"action":"retry"}` | Start a fresh roleplay run with the same scenario and sources. |
+| `POST /api` with `{"action":"scenarios"}` | When `canLoad` is true, list the demo and distinct saved scenarios by ID, goal and counterpart. |
+| `POST /api` with `{"action":"loadScenario","id":"vienna"}` | Load a listed ID into a new `ready` run with `loaded` set. Keep the original scenario and feedback intact. |
+| `POST /api` with `{"action":"questions"}` | Invite a judge question once during the live Vienna pitch. Preserve `questions` on reconnect and clear it on Retry. |
 | `POST /api` with `{"action":"disconnect"}` | Close the room and retain available dialogue in memory. Reconnect only on request. |
 | `POST /audio` with raw `audio/*` bytes | Transcribe feedback questions up to 12 MiB in memory with local Whisper. |
 | `POST /api` with `{"action":"research","query":"..."}` | Research a user-named audience using Olostep. A configured `OLOSTEP_API_KEY` is required. A blank query removes sources. Status returns the current source list. |
@@ -133,7 +137,7 @@ git diff --check
 git check-ignore .env.local .venv/livekit.js rehearsals/example/scenario.md
 ```
 
-With Node.js installed, run `node --check web/app.js && node --check web/settings.js && node --check web/portrait.js`. For a visual check, launch the app and confirm the microphone is enabled. Sending a turn can use Grok credits. Starting live voice can use Mazed and LiveKit resources.
+With Node.js installed, run `node --check web/app.js && node --check web/settings.js && node --check web/portrait.js`. For a visual check, confirm New Scenario enables the microphone and Load Scenario offers the Vienna demo. Sending a turn can use Grok credits. Starting live voice can use Mazed and LiveKit resources.
 
 | Symptom | First check |
 | --- | --- |
