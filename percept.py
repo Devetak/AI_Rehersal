@@ -18,6 +18,8 @@ SAMPLE_RATE = 16000
 CHUNK_SAMPLES = 20 * SAMPLE_RATE
 REVIEW_QUEUE_SIZE = 12
 ROLEPLAY_SILENCE = 1.2
+VIENNA_SIGNOFF = re.compile(r"\bthis\W+is\W+it\W+any\W+questions\W*$", re.I)
+VIENNA_REPLY = "This is a terrible idea, thank you."
 
 
 def _delivery_note(text, video):
@@ -50,9 +52,13 @@ class RoleplayAgent(Agent):
         super().__init__(instructions=instructions)
         self._percept = percept
         self._reply_after = None
+        self.scripted_reply = False
 
     def speech_started(self, _event):
         self._reply_after = None
+        self.scripted_reply = False
+        if self._percept._pitch_waiting and self._percept._opening_task:
+            self._percept._opening_task.cancel()
 
     def speech_stopped(self, _event):
         self._reply_after = time.monotonic() + ROLEPLAY_SILENCE
@@ -60,7 +66,7 @@ class RoleplayAgent(Agent):
     def speech_created(self, event):
         # Cancel before LiveKit can add an unheard reply to the dialogue.
         if not self._percept._observing and (self._percept._pitch_waiting or
-                not event.user_initiated and self._reply_after is None):
+                not event.user_initiated and (self._reply_after is None or self.scripted_reply)):
             event.speech_handle.interrupt()
 
     def realtime_audio_output_node(self, audio, model_settings):
@@ -86,6 +92,9 @@ class Percept:
         self._lock = threading.Lock()
         self._loop = None
         self._thread = None
+        self._run_task = None
+        self._cancelled = False
+        self.session_limit = False
         self._ready = None
         self._close_event = None
         self._timeout_handle = None
@@ -97,7 +106,7 @@ class Percept:
         self._observing = False
         self._camera_seen = False
         self._pitch_waiting = False
-        self._questions_requested = False
+        self.questions_requested = False
         self._phase = "roleplay"
         self._opening_started = False
         self._opening_task = None
@@ -112,11 +121,12 @@ class Percept:
         self._capture_active = False
 
     def start(self, brief: str, *, phase="roleplay", room_name=None, pitch=False) -> dict | None:
-        if (phase not in {"prepare", "ready", "roleplay", "feedback"}
+        if (self._cancelled or phase not in {"prepare", "ready", "roleplay", "feedback"}
                 or phase == "feedback" and not brief.strip()):
             return None
         with self._lock:
             self._stop_locked()
+            self.session_limit = False
             self._lines = []
             self.review_lines = []
             self._review_records = []
@@ -124,7 +134,7 @@ class Percept:
             self._feedback_text = brief.strip() if phase == "feedback" else ""
             self._camera_seen = False
             self._pitch_waiting = bool(pitch and phase == "roleplay")
-            self._questions_requested = False
+            self.questions_requested = False
             self._opening_started = False
             self._opening_task = None
             try:
@@ -144,6 +154,16 @@ class Percept:
                 self._stop_locked()
                 return None
 
+    def cancel(self):
+        """Retire this room on reset, including during startup. Never wait for start's lock."""
+        self._cancelled = True
+        task = self._run_task
+        if task is not None:
+            try:
+                task.get_loop().call_soon_threadsafe(lambda: not self._stopping and task.cancel())
+            except RuntimeError:
+                pass  # The room loop already closed.
+
     def stop(self) -> list[tuple[str, str]]:
         with self._lock:
             self._stop_locked()
@@ -153,30 +173,45 @@ class Percept:
     def take_questions(self) -> bool:
         """Open a gated pitch once and ask the first judge question without waiting for playback."""
         loop = self._loop
-        if (not self._pitch_waiting or self._questions_requested or self._stopping
+        if (not self._pitch_waiting or self.questions_requested or self._stopping
                 or not loop or not loop.is_running() or not self._session):
             return False
-        self._questions_requested = True
+        self.questions_requested = True
         try:
             loop.call_soon_threadsafe(self._open_questions)
         except RuntimeError:
             return False
         return True
 
-    def _open_questions(self):
-        if (not self._session or self._stopping or self._close_event.is_set()
+    def _open_questions(self, scripted=False):
+        if (not self._session or self._stopping or self._observing or self._close_event.is_set()
                 or not self._pitch_waiting):
-            return
+            return False
         self._pitch_waiting = False
+        self._session.current_agent.scripted_reply = scripted
         self._session.current_agent._reply_after = time.monotonic()
+        instructions = (
+            "The speaker has finished the pitch. As the fictional judge, deliver this scripted joke "
+            f'in a deadpan voice. Say exactly "{VIENNA_REPLY}" and stop. No question or extra words.'
+            if scripted else
+            "As the judge, ask one short in-character question about a concrete point in the pitch "
+            "you just heard. If no claim is clear, ask what result the speaker wants. "
+            "Do not coach, evaluate, or suggest wording."
+        )
         try:
-            self._session.generate_reply(instructions=(
-                "As the judge, ask one short in-character question about a concrete point in the pitch "
-                "you just heard. If no claim is clear, ask what result the speaker wants. "
-                "Do not coach, evaluate, or suggest wording."
-            ))
+            self._session.generate_reply(instructions=instructions)
         except RuntimeError:
-            pass  # The room may close after the click is queued.
+            self._pitch_waiting = True
+            self.questions_requested = False
+            return False  # The room may close after the click is queued.
+        return True
+
+    async def _finish_pitch(self):
+        await asyncio.sleep(ROLEPLAY_SILENCE)
+        if self.questions_requested or not self._open_questions(scripted=True):
+            return
+        self.questions_requested = True
+        await self._room.local_participant.set_attributes({"rehearsal.pitch": "questions"})
 
     def observe_delivery(self, video: bool = False) -> str | None:
         """Ask Percept for a brief delivery note before disconnect."""
@@ -217,6 +252,7 @@ class Percept:
 
     async def _run(self, brief, values, phase, room_name=None):
         started = time.monotonic()
+        self._run_task = asyncio.current_task()
         self._close_event = asyncio.Event()
         self._capture_active = phase != "feedback"
         self._closed_audio_streams = set()
@@ -224,6 +260,8 @@ class Percept:
         # A single background worker shares the local model between both audio tracks.
         self._review_task = asyncio.create_task(self._review_worker()) if phase != "feedback" else None
         try:
+            if self._cancelled:
+                return
             reserved = room_name is not None
             room_name = room_name or f"rehearsal-{uuid.uuid4().hex}"
             worker = f"rehearsal-agent-{uuid.uuid4().hex[:12]}"
@@ -243,7 +281,7 @@ class Percept:
                 self._room.on("track_subscribed", self._track_subscribed)
                 self._room.on("local_track_published", self._local_track_published)
             self._model = mazed.realtime.RealtimeModel(
-                voice="derek" if phase in {"roleplay", "feedback"} else "sophie",
+                voice="derek",
                 participant_identity="speaker",
                 room=self._room,
                 api_key=values["MAZED_API_KEY"],
@@ -258,6 +296,9 @@ class Percept:
             self._session.on("error", self._on_session_failure)
             self._session.on("close", self._on_session_closed)
             instructions = self._instructions_for(phase, brief)
+            if self._pitch_waiting:
+                instructions += ("\nThe app may supply one scripted closing joke after the pitch. "
+                                 "Deliver that line exactly as the judge's reply instead of asking a question.")
             agent = RoleplayAgent(instructions, self) if phase == "roleplay" else Agent(instructions=instructions)
             if phase == "roleplay":
                 self._session.on("speech_created", agent.speech_created)
@@ -289,6 +330,7 @@ class Percept:
             if not self._ready.done():
                 self._ready.set_result(None)
         finally:
+            self._run_task = None
             if not self._ready.done():
                 self._ready.set_result(None)
             if self._timeout_handle:
@@ -411,6 +453,8 @@ class Percept:
         while True:
             started, speaker, pcm = await self._review_queue.get()
             try:
+                if self._cancelled:
+                    continue
                 segments = await asyncio.to_thread(transcribe_pcm, pcm, SAMPLE_RATE)
                 for offset, text in segments:
                     self._review_records.append((started + offset, speaker, text))
@@ -528,6 +572,8 @@ class Percept:
     async def _observe_delivery(self, video=False):
         if not self._session or self._observing or self._phase != "roleplay":
             return None
+        if self._pitch_waiting and self._opening_task:
+            self._opening_task.cancel()
         await self._stop_audio_capture()
         if not any(text.strip() for speaker, text in self._lines if speaker == "user"):
             return None
@@ -600,13 +646,16 @@ class Percept:
         if participant.identity == "speaker" and not self._stopping:
             self._close_event.set()
 
-    def _on_session_failure(self, *_):
+    def _on_session_failure(self, event):
+        error = getattr(getattr(event, "error", None), "error", None)
+        if "limit is 5 concurrent sessions" in str(error):
+            self.session_limit = True
         if self._close_event:
             self._close_event.set()
 
-    def _on_session_closed(self, *_):
-        if not self._stopping and self._close_event:
-            self._close_event.set()
+    def _on_session_closed(self, event):
+        if not self._stopping:
+            self._on_session_failure(event)
 
     async def _cleanup(self):
         self._stopping = True
@@ -642,8 +691,15 @@ class Percept:
         await self._finish_review()
 
     def _on_user_transcribed(self, event):
-        if event.is_final:
+        if event.is_final and event.transcript.strip():
             self._add_line("user", event.transcript)
+            if self._pitch_waiting and not self.questions_requested and not self._observing:
+                # The recognizer can split the five closing words across final transcripts.
+                if self._opening_task:
+                    self._opening_task.cancel()
+                ending = " ".join(line for _, line in self._lines[-5:])
+                if VIENNA_SIGNOFF.search(ending):
+                    self._opening_task = asyncio.create_task(self._finish_pitch())
 
     def _on_conversation_item(self, event):
         item = event.item

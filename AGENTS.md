@@ -2,7 +2,7 @@
 
 This is a single-user Mac app for practising a difficult conversation. A local Python process coordinates one rehearsal at a time and calls Grok Build in the background. The browser handles the microphone, audio playback and controls.
 
-For an explicit request to practise in chat, continue a rehearsal or discuss a saved run, follow [the rehearsal skill](.agents/skills/rehearse/SKILL.md). For development requests, work on the code directly. Some non-Percept helpers are shared from `tmp/`. Treat `tmp/runtime.py` credentials as read-only and leave all `tmp/` files unchanged.
+For an explicit request to practise in chat, continue a rehearsal or discuss a saved run, follow [the rehearsal skill](.agents/skills/rehearse/SKILL.md). For development requests, work on the code directly. Keep credentials and saved rehearsals private.
 
 ## Setup
 
@@ -56,19 +56,22 @@ Fill in the four values in `.env.local`. The app reads them when a scene starts.
 | `LIVEKIT_API_KEY` | API key from the same LiveKit project |
 | `LIVEKIT_API_SECRET` | Secret paired with that key |
 
-The gear opens the same settings in the app. A configured field shows its status without revealing the saved value. Leave it blank to keep it. When changing LiveKit, enter all three LiveKit Cloud fields together. The app writes changes to the root `.env.local` only. Credential lookup uses environment variables first, then `.env.local`, then `tmp_2/.env`, then `tmp/.env`. Keep both demo folders read-only. `OLOSTEP_API_KEY` is required for public audience research. Search only the name the user provides and an organization when needed to disambiguate. Never send private scene details to search providers.
+The gear opens the same settings in the app. A configured field shows its status without revealing the saved value. Leave it blank to keep it. When changing LiveKit, enter all three LiveKit Cloud fields together. The app writes changes to the root `.env.local` only. `OLOSTEP_API_KEY` is required for public audience research. Search only the name the user provides and an organization when needed to disambiguate. Never send private scene details to search providers.
 
 ## Launch and controls
 
-Double-click `Rehearse.command` or run `./Rehearse.command`. It puts `.venv/bin` first on PATH and starts `.venv/bin/python -B app.py --open`. The `-B` flag prevents Python from writing bytecode into the demo folders. The server prints a URL on `127.0.0.1` with a free port and opens the default browser. Use one tab per server. Keep Terminal open and press Ctrl+C there to stop the server.
+For the two-minute Vienna pitch, double-click `demo/Vienna.command`. It passes `--vienna` to the normal launcher. The app opens a fresh copy of the scenario and waits for **Play** before starting the microphone, camera or live session.
 
-- Choose **New Scenario** for setup or **Load Scenario** to practise a saved scene in a fresh run. The built-in **Grok Build Hackathon Vienna** demo has a still illustration of a fictional judge, a two-minute countdown and a **Take questions** button. Keep the judge silent until the user taps it, even at zero.
+Double-click `Rehearse.command` or run `./Rehearse.command`. It puts `.venv/bin` first on PATH and starts `.venv/bin/python -B app.py --open`. The server prints a URL on `127.0.0.1` with a free port and opens the default browser. Use one tab per server. Keep Terminal open and press Ctrl+C there to stop the server.
+
+- Choose **New Scenario** for setup or **Load Scenario** to practise a saved scene in a fresh run. The built-in **Grok Build Hackathon Vienna** demo has a still illustration of a fictional judge and a two-minute countdown. The judge waits through pauses and zero. Tap **Take questions** for a question or say “This is it, any questions?” for the scripted joke. Both open Q&A.
 - Allow microphone access. With live voice configured, tap the microphone to start a Percept setup session. Speak naturally and tap the square to finish and save the draft. The square also ends an optional live correction from `ready`. Replay repeats the last spoken summary.
 - Type setup, corrections and follow-up questions while idle. The microphone uses local Whisper for feedback questions only. Live Whisper transcription captures both sides of setup and roleplay in parallel.
-- The free preview in `tmp/web/practice.js` stays in prepare. It uses no AI or devices and saves no files.
+- The free preview in `web/practice.js` stays in prepare. It uses no AI or devices and saves no files.
 - Each conversation has a mute button. Setup and correction remain camera-free. Roleplay and Retry request the camera by default. The camera button switches it off, and the square releases it. Live Percept receives video during roleplay only.
 - Loading rings show work in progress. A two-note cue marks the end of a spoken reply. Reload restores phase and sources from status. If a call drops, tap the mic to reconnect or end roleplay with the square for feedback on the available dialogue. Do not switch providers automatically.
-- The illustrated partner uses Sophie for setup and Derek for roleplay. Live mouth motion follows the remote participant’s audio level. Browser speech and preview motion use approximate timing. Keep the mouth still when reduced motion is enabled.
+- Percept uses Derek in separate rooms for setup and roleplay. The browser prefers the local Daniel voice for setup summaries. Keep errors on screen. Live mouth motion follows the remote participant’s audio level. Browser speech and preview motion use approximate timing. Keep the mouth still when reduced motion is enabled.
+- Reset is available on the main screen and in Settings even during a pending turn. It releases the devices and replaces the in-memory rehearsal. Keep saved runs and credentials intact.
 - Optional tools in the top-right can search public sources after the scene is ready. Those sources are unverified, included in the counterpart brief, and cleared by a correction or new scene. A blank research query removes them.
 - To enter text, start typing while the app is idle. Enter sends the turn. Escape discards it. Use one short status label near the microphone. Keep full replies off the main screen.
 - Listen to the scenario, make any corrections and tap Play. Speak first when the green Rehearsing timer starts. A dropped call pauses it. The camera starts in the background. Live setup and roleplay use separate Percept sessions and rooms. During roleplay, Percept stays in character and waits for 1.2 seconds of silence before replying. The local Whisper transcript captures both sides for later Grok feedback.
@@ -91,9 +94,9 @@ A new run gets a folder when its first draft is ready. Restarting the process lo
 
 | Request | Action |
 | --- | --- |
-| `POST /api` with `{"action":"status"}` | Return the current phase, portrait scene, last reply, source list, `liveActive`, `liveAvailable` and configured key names in `configuredKeys` without calling a model. |
+| `POST /api` with `{"action":"status"}` | Read phase, portrait scene, last reply, sources, `busy`, `liveActive`, `liveAvailable` and `configuredKeys` without waiting for the active turn. |
 | `POST /api` with action `settings` | Send a `values` object with the names above. Keep provider secrets server-side after submission. Never return their values in a response. |
-| `POST /api` with `{"action":"new"}` | Stop Percept and reset the in-memory rehearsal. |
+| `POST /api` with `{"action":"new"}` | Cancel Percept and Grok, then start with a fresh session and lock. Completed files stay on disk. |
 | `POST /api` with `{"action":"voice"}` | Start a fresh Percept setup or correction session, or reconnect to an interrupted roleplay. |
 | `POST /api` with `{"action":"prepareLive","next":"start"}` | Reserve a fresh room for `voice`, `start`, `retry`, `readFeedback` or `readAnswer`. Returns a one-use `ticket` valid for 60 seconds and the browser's `live.url` and `live.token`. Send the ticket with the matching request. |
 | `POST /api` with `{"action":"readFeedback"}` or `{"action":"readAnswer"}` | In feedback, read the original `feedback` or latest `reply` from server state. The browser may subscribe to audio and send the ready signal. Its token forbids publishing media. The agent sends `done` or `error` on `rehearsal.feedback`, then the browser disconnects. |
@@ -115,10 +118,11 @@ On a live click the browser prepares the microphone locally and joins the reserv
 
 | File | Responsibility |
 | --- | --- |
-| `web/index.html`, `web/style.css`, `web/app.js`, `tmp/web/practice.js` | Icon controls, accessible labels, keyboard input, preview turns, MediaRecorder, browser speech synthesis and LiveKit audio. Preserve reduced-motion support. |
+| `web/index.html`, `web/style.css`, `web/app.js`, `web/practice.js` | Icon controls, accessible labels, keyboard input, preview turns, MediaRecorder, browser speech synthesis and LiveKit audio. Preserve reduced-motion support. |
 | `web/portrait.js`, `web/settings.js` | The local SVG partner and settings form. For a supplied portrait, follow [the character skill](.agents/skills/character-from-image/SKILL.md). Keep source photos out of the web folder. |
 | `app.py` | Static file allowlist, POST validation, session lock, local Whisper and transitions into and out of live voice. |
 | `settings.py` | Credential precedence, validation and private writes to `.env.local`. |
+| `research.py` | Public audience research through Olostep and source validation. |
 | `rehearsal.py` | Phase transitions, prompts, validation of scene JSON, dialogue and Markdown writes. Grok reads each prompt on stdin in a temporary working directory. |
 | `transcription.py` | Local Whisper capture of both sides during live setup and roleplay for later Grok review. |
 | `percept.py` | LiveKit room and token creation, Percept-1 session, final transcript events and shutdown. |
@@ -133,13 +137,13 @@ Whisper runs locally in parallel with live setup and roleplay to transcribe both
 These checks run without model calls. Node.js is optional for checking JavaScript syntax.
 
 ```sh
-.venv/bin/python -m compileall app.py rehearsal.py percept.py transcription.py settings.py
-.venv/bin/python -B -m unittest test_feedback
+.venv/bin/python -m compileall app.py rehearsal.py percept.py transcription.py settings.py research.py
+.venv/bin/python -B -m unittest test_feedback test_vienna
 git diff --check
 git check-ignore .env.local .venv/livekit.js rehearsals/example/scenario.md
 ```
 
-With Node.js installed, run `node --check web/app.js && node --check web/settings.js && node --check web/portrait.js`. For a visual check, confirm New Scenario enables the microphone and Load Scenario offers the Vienna demo. Sending a turn can use Grok credits. Starting live voice can use Mazed and LiveKit resources.
+With Node.js installed, run `node --check web/app.js && node --check web/settings.js && node --check web/portrait.js && node --check web/practice.js`. For a visual check, confirm New Scenario enables the microphone and Load Scenario offers the Vienna demo. Sending a turn can use Grok credits. Starting live voice can use Mazed and LiveKit resources.
 
 | Symptom | First check |
 | --- | --- |

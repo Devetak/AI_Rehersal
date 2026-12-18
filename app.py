@@ -24,12 +24,22 @@ STATIC = {
     "/portrait.js": (ROOT / "web" / "portrait.js", "text/javascript; charset=utf-8"),
     "/vienna.jpg": (ROOT / "web" / "vienna.jpg", "image/jpeg"),
     "/settings.js": (ROOT / "web" / "settings.js", "text/javascript; charset=utf-8"),
-    "/practice.js": (ROOT / "tmp" / "web" / "practice.js", "text/javascript; charset=utf-8"),
+    "/practice.js": (ROOT / "web" / "practice.js", "text/javascript; charset=utf-8"),
     "/livekit.js": (ROOT / ".venv" / "livekit.js", "text/javascript; charset=utf-8"),
 }
 MAX_BODY = 16 * 1024
 MAX_AUDIO = 12 * 1024 * 1024
 READ_ACTIONS = {"readFeedback", "readAnswer"}
+
+
+def _new_state():
+    return {
+        "lock": threading.Lock(),
+        "rehearsal": Rehearsal(),
+        "percept": Percept(),
+        "reply": "",
+        "live": False,
+    }
 
 
 def _close_voice(state, *, interrupted=False, video=False):
@@ -44,6 +54,8 @@ def _close_voice(state, *, interrupted=False, video=False):
         state["live"] = False
         return
     roleplay = rehearsal.phase == "roleplay"
+    if roleplay and state["percept"].questions_requested:
+        rehearsal.questions = True
     if roleplay and not interrupted:
         try:
             observation = state["percept"].observe_delivery(video=video)
@@ -113,6 +125,8 @@ def _open_voice(state, *, action="voice", ticket=None):
     pitch = phase == "roleplay" and rehearsal.scene == "vienna" and (start_scene or not rehearsal.questions)
     live = state["percept"].start(context, phase=phase, room_name=room, pitch=pitch)
     if not live:
+        if state["percept"].session_limit:
+            raise RuntimeError("Percept session limit reached (5).")
         raise RuntimeError("Percept could not connect. Check live settings and try again.")
     # Keep the draft or feedback intact if opening a new room fails.
     try:
@@ -136,7 +150,7 @@ def _response(state, *, include_settings=False, **extra):
         "scene": state["rehearsal"].scene,
         "canLoad": state["rehearsal"].can_load and not state["live"],
         "loaded": state["rehearsal"].loaded,
-        "questions": state["rehearsal"].questions,
+        "questions": state["rehearsal"].questions or state["live"] and state["percept"].questions_requested,
         "liveActive": state["live"],
         "liveAvailable": STATIC["/livekit.js"][0].is_file() and all(config[key] for key in LIVE_KEYS),
     }
@@ -263,6 +277,7 @@ class Handler(BaseHTTPRequestHandler):
         return length
 
     def _post_audio(self):
+        state = self.server.state
         if not self.headers.get_content_type().startswith("audio/"):
             self._fail(415, "Send an audio recording.")
             return
@@ -273,8 +288,7 @@ class Handler(BaseHTTPRequestHandler):
         if len(data) != length:
             self._fail(400, "The audio upload was incomplete.")
             return
-        state = self.server.state
-        if not state["lock"].acquire(blocking=False):
+        if state is not self.server.state or not state["lock"].acquire(blocking=False):
             self._fail(409, "Please wait for the rehearsal to finish this turn.")
             return
         try:
@@ -293,6 +307,7 @@ class Handler(BaseHTTPRequestHandler):
             state["lock"].release()
 
     def _post_api(self):
+        state = self.server.state
         if self.headers.get_content_type() != "application/json":
             self._fail(415, "Send a JSON request.")
             return
@@ -330,24 +345,34 @@ class Handler(BaseHTTPRequestHandler):
             self._fail(400, "Choose a valid rehearsal action.")
             return
 
-        state = self.server.state
-        if not state["lock"].acquire(blocking=False):
+        # A reset must be available even when a provider holds the turn lock.
+        if action in {"new", "status"}:
+            with self.server.control_lock:
+                if action == "new" and state is self.server.state:
+                    state["rehearsal"].cancel()
+                    state["percept"].cancel()
+                    self.server.state = _new_state()
+                state = self.server.state
+            try:
+                self._json(200, _response(state, include_settings=True, busy=state["lock"].locked()))
+            except RuntimeError as error:
+                self._fail(500, str(error))
+            return
+        if state is not self.server.state or not state["lock"].acquire(blocking=False):
             self._fail(409, "Please wait for the rehearsal to finish this turn.")
             return
         try:
-            if action == "new":
-                state["percept"].stop()
-                state["rehearsal"] = Rehearsal()
-                state["reply"] = ""
-                state["live"] = False
-                state.pop("live_ticket", None)
-            elif action == "settings":
+            if action == "settings":
                 if state["live"]:
                     self._fail(409, "Finish the active voice session before changing settings.")
                     return
                 try:
-                    save_settings(request["values"])
-                    state.pop("live_ticket", None)
+                    with self.server.control_lock:
+                        if state is not self.server.state:
+                            self._fail(409, "Rehearsal reset.")
+                            return
+                        save_settings(request["values"])
+                        state.pop("live_ticket", None)
                 except ValueError as error:
                     self._fail(400, str(error))
                     return
@@ -371,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._fail(409, "Start the Vienna pitch before taking questions.")
                     return
                 if not rehearsal.questions:
-                    if not state["percept"].take_questions():
+                    if not state["percept"].questions_requested and not state["percept"].take_questions():
                         self._fail(409, "The pitch is disconnected. Reconnect to take questions.")
                         return
                     rehearsal.questions = True
@@ -409,7 +434,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 self._json(200, result)
                 return
-            self._json(200, _response(state, include_settings=action in {"status", "settings"}))
+            self._json(200, _response(state, include_settings=action == "settings"))
         except RuntimeError as error:
             self._fail(502, str(error))
         except OSError:
@@ -427,16 +452,14 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--open", action="store_true", help="open the local app in a browser")
+    parser.add_argument("--vienna", action="store_true", help="load the two-minute Vienna pitch ready to play")
     args = parser.parse_args()
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    server.state = {
-        "lock": threading.Lock(),
-        "rehearsal": Rehearsal(),
-        "percept": Percept(),
-        "reply": "",
-        "live": False,
-    }
+    server.control_lock = threading.Lock()
+    server.state = _new_state()
+    if args.vienna:
+        server.state["reply"] = server.state["rehearsal"].load_scenario("vienna")
     url = f"http://127.0.0.1:{server.server_port}/"
     print(url, flush=True)
     if args.open:

@@ -1,8 +1,10 @@
 # Grok Build Hackathon Vienna
 
-Choose **Load Scenario → Grok Build Hackathon Vienna → Play**. This demo casts Elon Musk as a fictional judge, with a still illustration and the app’s standard voice. It makes no claim about the event’s actual judges.
+Double-click [demo/Vienna.command](demo/Vienna.command) and press **Play**. If the app is already open, choose **Load Scenario → Grok Build Hackathon Vienna → Play**. This demo casts Elon Musk as a fictional judge, with a still illustration and the app’s standard voice. It makes no claim about the event’s actual judges.
 
 Start when the green **Pitching** clock shows **02:00**. Check your camera preview in the corner. The judge waits through pauses, even after the clock reaches zero. Tap **Take questions** to invite a question, or **End rehearsal** to go straight to feedback.
+
+For the joke ending, say **“This is it, any questions?”** and pause. The simulated judge replies, “This is a terrible idea, thank you.” Then tap **End rehearsal**.
 
 ## Two-minute sample pitch
 
@@ -60,6 +62,6 @@ Tap once to record a feedback question through local Whisper and again to send i
 
 **Backup**
 
-If the network drops, open [the offline preview](tmp_2/web/index.html) from the local checkout. Press Play for three scripted investor questions. The preview uses captions and an available local voice. It does not record or score you.
+If the network drops, return to the scenario chooser and open **Scripted preview**. Choose **Investor pitch** and tap **Start preview** for three scripted questions. The preview uses captions and an available local voice. It does not record or score you.
 
 If the call drops, tap the microphone to reconnect. During roleplay, you can also tap the square for feedback on the dialogue so far.

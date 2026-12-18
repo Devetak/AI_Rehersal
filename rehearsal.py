@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from settings import load_config
-from tmp.research import search
+from research import search
 
 _ROOT = Path(__file__).resolve().parent
 _TIMEOUT = 120
@@ -66,6 +66,7 @@ _VIENNA_FACTS = (
     "Percept-1 can report a clear pause or gesture at the end. Gestures require camera evidence "
     "during roleplay. There is no body language score. Percept-1 can read the feedback aloud with "
     "the microphone and camera off. Correct unsupported promises without inventing new ones. "
+    "The judge's scripted joke after 'This is it, any questions?' is not evidence about the pitch. "
 )
 _SCHEMA = {
     "type": "object",
@@ -220,7 +221,19 @@ class Rehearsal:
         self.loaded = False
         self.questions = False
         self.feedback = ""
+        self._cancelled = False
+        self._process = None
         self._check()
+
+    def cancel(self) -> None:
+        self._cancelled = True
+        process = self._process
+        if process is not None and process.poll() is None:
+            process.terminate()
+
+    def _ensure_active(self) -> None:
+        if self._cancelled:
+            raise RuntimeError("Rehearsal reset.")
 
     def _check(self) -> None:
         assert self.phase in {"prepare", "ready", "roleplay", "feedback"}
@@ -401,25 +414,35 @@ class Rehearsal:
 
     def _grok(self, prompt: str) -> str:
         """Send one stdin prompt to the installed Grok Build CLI."""
+        self._ensure_active()
         with tempfile.TemporaryDirectory(prefix="rehearsal-grok-") as workdir:
             args = ["grok", "--no-memory", "--no-subagents", "--disable-web-search",
                     "--tools", "", "--max-turns", "1", "-p"]
             env = {key: value for key, value in os.environ.items()
                    if not key.startswith(("MAZED_", "LIVEKIT_", "OLOSTEP_"))}
             try:
-                result = subprocess.run(
-                    args, input=prompt, text=True, capture_output=True, cwd=workdir,
-                    timeout=_TIMEOUT, check=False, env=env,
-                )
+                with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, text=True, cwd=workdir, env=env) as process:
+                    self._process = process
+                    try:
+                        self._ensure_active()
+                        output, _ = process.communicate(prompt, timeout=_TIMEOUT)
+                    except BaseException:
+                        process.kill()
+                        raise
+                    finally:
+                        self._process = None
             except FileNotFoundError as exc:
                 raise RuntimeError("Grok Build CLI is unavailable. Install or enable `grok` and sign in.") from exc
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError("Grok took too long to respond. Please try again.") from exc
-        if result.returncode or not result.stdout.strip():
+        self._ensure_active()
+        if process.returncode or not output.strip():
             raise RuntimeError("Grok could not complete that turn. Please try again.")
-        return result.stdout.strip()
+        return output.strip()
 
     def public_sources(self, query):
+        self._ensure_active()
         if not query:
             return []
         key = load_config()["OLOSTEP_API_KEY"]
@@ -462,6 +485,7 @@ class Rehearsal:
 
     def _save_scenario(self, scenario: dict[str, str], new: bool,
                        sources: list[dict[str, str]] | None = None) -> Path:
+        self._ensure_active()
         sources = self.sources if sources is None else sources
         if new:
             parent = _ROOT / "rehearsals"
@@ -580,6 +604,7 @@ class Rehearsal:
                    if self._observation else "")
             )
             written = self._grok(prompt)
+            self._ensure_active()
             feedback_path = self._run_dir / "feedback.md"
             file = feedback_path.open("x", encoding="utf-8")
             feedback = f"# Rehearsal feedback\n\n{written}\n"

@@ -99,7 +99,7 @@
     buttons.home.hidden = choosing || locked || !['prepare', 'ready'].includes(phase);
     buttons.questions.hidden = !pitching;
     buttons.questions.disabled = pending;
-    buttons.settings.disabled = locked;
+    buttons.settings.disabled = liveMode || recording || disposed;
     const waiting = pending || liveAgentState === 'thinking';
     root.dataset.waiting = String(waiting);
     buttons.mic.dataset.waiting = String(waiting);
@@ -142,7 +142,7 @@
       ? '<rect x="6" y="6" width="12" height="12" rx="2"/>'
       : '<path d="m9 5 10 7-10 7z"/>';
     buttons.new.hidden = phase !== 'feedback' || toolsHidden;
-    buttons.new.disabled = locked;
+    buttons.new.disabled = disposed;
     buttons.retry.hidden = phase !== 'feedback' || toolsHidden;
     buttons.retry.disabled = locked;
     buttons.preview.disabled = locked;
@@ -224,18 +224,19 @@
     speechFrame = 0;
     setPortraitLevel(0);
   }
+  window.speechSynthesis?.getVoices();
   function speak(text, cue = true) {
     if (phase === 'feedback') return false;
-    if (!text || !('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) return false;
+    if (disposed || !text || !('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) return false;
     const id = ++speechGeneration;
     if (speaking) speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
-    const voices = speechSynthesis.getVoices();
-    const english = voices.filter(voice => voice.lang.toLowerCase().startsWith('en'));
-    const preferredNames = ['daniel', 'alex', 'aaron', 'fred', 'james', 'tom', 'lee', 'david'];
-    utterance.voice = english.find(voice => voice.localService && preferredNames.some(name => voice.name.toLowerCase().includes(name)))
-      || english.find(voice => voice.localService) || english[0] || null;
+    const voices = speechSynthesis.getVoices().filter(v => v.localService && /^en/i.test(v.lang));
+    const voice = ['Daniel', 'Alex', 'Aaron', 'Tom', 'David', 'James', 'Lee', 'Fred']
+      .map(name => voices.find(v => v.name.split(' ')[0] === name)).find(Boolean);
+    if (!voice) { notice = 'Enable Daniel'; sync(); return false; }
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
     speaking = true;
     utterance.onstart = () => { if (id === speechGeneration && !reduced) { if (speechFrame) cancelAnimationFrame(speechFrame); speechFrame = requestAnimationFrame(animateReply); } };
     utterance.onend = () => { if (id === speechGeneration) { speaking = false; if (speechFrame) cancelAnimationFrame(speechFrame); speechFrame = 0; setPortraitLevel(0); sync(); if (cue) chime(); } };
@@ -269,7 +270,7 @@
     feedbackText.textContent = '';
   });
   async function sendRequest(url, options, recover = true, request = {}) {
-    if (busy) return;
+    if (disposed || busy) return;
     const command = request.text?.trim().toLowerCase();
     if (!endingLive) {
       notice = request.action === 'voice' ? 'Connecting' : '';
@@ -281,7 +282,13 @@
     try {
       const response = await fetch(url, options);
       const data = await response.json();
+      if (disposed) return;
       if (!response.ok) throw Error(data.error || 'The rehearsal could not continue.');
+      if (request.action === 'status' && data.busy) {
+        notice = 'Working'; sync();
+        setTimeout(() => { busy = false; send({action:'status'}, false); }, 1000);
+        return;
+      }
       if (typeof data.liveAvailable === 'boolean') liveAvailable = data.liveAvailable;
       setScene(data.scene);
       if (request.action === 'status' || request.action === 'new') choosing = data.canLoad;
@@ -301,9 +308,13 @@
       if (request.action === 'status' && data.liveActive) return send({action:'disconnect'}, false);
       return data;
     } catch (error) {
-      busy = false; notice = request.action === 'voice' ? 'Reconnect' : 'Try again'; sync();
+      if (disposed) return;
+      busy = false;
       const message = error.message || 'Connection failed. Try again.';
-      announce(message); if (recover) speak(message, false);
+      notice = message.includes('Percept session limit') ? 'Percept limit (5)'
+        : message.includes('Percept could not connect') ? 'Percept unavailable'
+        : message.includes('finish this turn') ? 'Busy · Reset' : 'Try again';
+      sync(); announce(message);
       return null;
     }
   }
@@ -325,6 +336,7 @@
   function closeTextEntry() { textEntry.value = ''; textEntry.hidden = true; }
   buttons.home.addEventListener('click', () => { closeTextEntry(); send({action:'new'}, false); });
   buttons.create.addEventListener('click', () => {
+    buttons.create.blur();
     choosing = false; notice = ''; sync(); announce('Describe your situation by voice or text.');
   });
   buttons.load.addEventListener('click', async () => {
@@ -433,8 +445,8 @@
         for (const [track, attached] of liveTracks) { try { track.detach(attached.element); } catch {} attached.element.remove(); }
         liveTracks.clear(); liveAgentState = ''; videoUsed = false; livePurpose = '';
         setPortraitLevel(0);
-        if (agentAudioWaiter?.room === room) agentAudioWaiter.reject(Error('Live session closed.'));
         if (room) {
+          if (agentAudioWaiter?.room === room) agentAudioWaiter.reject(Error('Live session closed.'));
           try { await room.disconnect(); } catch {}
         }
       } finally { liveDisconnecting = false; liveCleanup = null; sync(); }
@@ -456,7 +468,7 @@
     notice = result ? '' : 'Try again';
     sync();
     if (result) presentReply();
-    else { announce(error); speak(error, false); }
+    else announce(error);
     return result;
   }
   async function disconnectLive(reason) {
@@ -565,6 +577,9 @@
     }
     room.on(events.ParticipantAttributesChanged, (changes, participant) => {
       if (liveRoom !== room || !participant.identity.startsWith('rehearsal-agent-')) return;
+      if (sceneName === 'vienna' && livePurpose === 'roleplay' && changes['rehearsal.pitch'] === 'questions') {
+        questions = true; sync();
+      }
       const state = changes['lk.agent.state'];
       if (state) {
         const previous = liveAgentState; liveAgentState = state; sync();
@@ -586,7 +601,7 @@
     stopSpeech(); notice = '';
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       notice = 'Mic unavailable'; sync();
-      announce('Microphone recording unavailable'); speak('Microphone recording is unavailable in this browser.', false); return;
+      announce('Microphone recording unavailable'); return;
     }
     busy = true; sync(); announce('Requesting microphone');
     try {
@@ -599,7 +614,7 @@
         const blob = new Blob(chunks, {type:recorder.mimeType || type || 'application/octet-stream'});
         stream?.getTracks().forEach(track => track.stop()); stream = null; recorder = null; recording = false; chunks = []; busy = false; sync();
         if (blob.size) sendRequest('/audio', {method:'POST', headers:{'Content-Type':blob.type, 'Content-Language':'en-US'}, body:blob});
-        else { notice = 'Try again'; sync(); announce('No audio captured'); speak('No audio captured. Try again.', false); }
+        else { notice = 'Try again'; sync(); announce('No audio captured'); }
       };
       recorder.onerror = () => failRecording('Recording failed. Try again.');
       recorder.start(); recording = true; busy = false; sync(); announce('Recording');
@@ -607,7 +622,7 @@
       notice = error.name === 'NotAllowedError' ? 'Allow microphone' : 'Try again';
       stream?.getTracks().forEach(track => track.stop()); stream = null; recorder = null; recording = false; busy = false; sync();
       const message = error.name === 'NotAllowedError' ? 'Microphone permission denied.' : 'Microphone could not start.';
-      announce(message); speak(message, false);
+      announce(message);
     }
   }
   function failRecording(message) {
@@ -616,7 +631,7 @@
       recorder.onstop = null; recorder.onerror = null;
       if (recorder.state === 'recording') recorder.stop();
     }
-    stream?.getTracks().forEach(track => track.stop()); stream = null; recorder = null; chunks = []; recording = false; busy = false; sync(); announce(message); speak(message, false);
+    stream?.getTracks().forEach(track => track.stop()); stream = null; recorder = null; chunks = []; recording = false; busy = false; sync(); announce(message);
   }
   buttons.mic.addEventListener('click', async () => {
     closeTextEntry();
@@ -649,7 +664,7 @@
     window.portrait?.scene?.(mode);
     previewDialog.dataset.playing = 'true'; stageText.textContent = 'Preview'; startTimer();
     if (!reduced && !previewSpeechFrame) previewSpeechFrame = requestAnimationFrame(animatePreviewSpeech);
-    window.practice.start({mode, source:null, stream:null,
+    window.practice.start({mode,
       onStatus: state => { if (state === 'last') previewNext.textContent = 'Finish preview'; },
       onLine: (_speaker, text) => { previewLine.textContent = text; }
     });
@@ -735,15 +750,41 @@
     else requestLive({action:'turn', text:'Start'});
   });
   buttons.replay.addEventListener('click', () => { closeTextEntry(); speak(lastReply, false); });
-  buttons.new.addEventListener('click', () => { closeTextEntry(); setSources([]); videoUsed = false; send({action:'new'}); });
+
   buttons.retry.addEventListener('click', () => { closeTextEntry(); requestLive({action:'retry'}); });
-  addEventListener('pagehide', () => {
+  function releaseDevices() {
+    disposed = true;
+    researchGeneration++;
     stopTimer();
     if (previewDialog.open) window.practice?.stop();
-    disposed = true; stopSpeech(); cleanupLive();
+    stopSpeech(); cleanupLive();
     if (recorder) { recorder.onstop = null; recorder.onerror = null; if (recorder.state === 'recording') recorder.stop(); }
     stream?.getTracks().forEach(track => track.stop()); stream = null; recorder = null; recording = false; chunks = [];
-  });
+  }
+  addEventListener('pagehide', releaseDevices);
+
+  async function resetRehearsal() {
+    if (buttons.reset.disabled) return;
+    buttons.reset.disabled = true;
+    document.querySelector('dialog[open]')?.close();
+    closeTextEntry();
+    notice = 'Resetting';
+    releaseDevices();
+    try {
+      // Reset bypasses the busy turn. Reload drops every stale callback from that turn.
+      const response = await fetch('/api', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'new'})
+      });
+      if (!response.ok) throw Error();
+      location.reload();
+    } catch {
+      buttons.reset.disabled = false;
+      disposed = false; notice = 'Reset failed'; sync(); announce(notice);
+    }
+  }
+  buttons.reset.addEventListener('click', resetRehearsal);
+  buttons.new.addEventListener('click', resetRehearsal);
+  document.querySelector('[data-reset]').addEventListener('click', resetRehearsal);
 
   send({action:'status'}, false);
 })();

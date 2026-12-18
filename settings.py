@@ -6,9 +6,9 @@ import stat
 import tempfile
 from io import StringIO
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
-from tmp.runtime import _valid_value, _validate_livekit
 
 ROOT = Path(__file__).resolve().parent
 LIVE_KEYS = ("MAZED_API_KEY", "LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
@@ -16,25 +16,34 @@ CONFIG_KEYS = (*LIVE_KEYS, "OLOSTEP_API_KEY")
 _LIVEKIT_KEYS = LIVE_KEYS[1:]
 
 
-def _read_text(path: Path, *, optional: bool) -> str:
+def _validate_livekit(url: str, key: str, secret: str) -> None:
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        valid_url = (parts.scheme == "wss" and host.endswith(".livekit.cloud")
+                     and len(host) > len(".livekit.cloud") and parts.username is None
+                     and parts.password is None and not parts.query and not parts.fragment
+                     and parts.path in ("", "/"))
+    except ValueError:
+        valid_url = False
+    if not valid_url or not all(re.fullmatch(r"[A-Za-z0-9._~-]+", v) for v in (key, secret)):
+        raise ValueError("Enter a valid LiveKit Cloud URL and API credentials.")
+
+
+def _read_text() -> str:
+    path = ROOT / ".env.local"
     try:
         info = path.lstat()
     except FileNotFoundError:
         return ""
     except OSError:
-        if optional:
-            return ""
         raise RuntimeError("Could not read local settings securely.") from None
     if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
             or info.st_mode & 0o077):
-        if optional:
-            return ""
         raise RuntimeError("Local settings must be a private regular file owned by this user.")
     try:
         return path.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
-        if optional:
-            return ""
         raise RuntimeError("Could not read local settings securely.") from None
 
 
@@ -48,16 +57,9 @@ def _parse(text: str) -> dict[str, str]:
 
 
 def load_config() -> dict[str, str]:
-    """Only nonempty entries override lower-priority settings."""
-    values = {key: "" for key in CONFIG_KEYS}
-    for path in (ROOT / "tmp" / ".env", ROOT / "tmp_2" / ".env"):
-        values.update(_parse(_read_text(path, optional=True)))
-    values.update(_parse(_read_text(ROOT / ".env.local", optional=False)))
-    for key in CONFIG_KEYS:
-        value = os.environ.get(key, "").strip()
-        if value:
-            values[key] = value
-    return values
+    """Nonempty environment variables override the app's private settings."""
+    saved = _parse(_read_text())
+    return {key: os.environ.get(key, "").strip() or saved.get(key, "") for key in CONFIG_KEYS}
 
 
 def _updated_text(text: str, updates: dict[str, str]) -> str:
@@ -98,7 +100,7 @@ def save_settings(values: dict) -> None:
     if not values or not values.keys() <= set(CONFIG_KEYS):
         raise ValueError("Choose one or more valid setting names.")
     for key, value in values.items():
-        if not _valid_value(value) or not value.isascii() or len(value) > 1024:
+        if not isinstance(value, str) or not re.fullmatch(r"[!-~]{1,1024}", value):
             raise ValueError("Enter credentials without spaces or control characters.")
         if os.environ.get(key, "").strip():
             raise ValueError("This setting is supplied by the process environment.")
@@ -108,7 +110,7 @@ def save_settings(values: dict) -> None:
             raise ValueError("Enter the LiveKit URL, key, and matching secret together.")
         _validate_livekit(*(values[key] for key in _LIVEKIT_KEYS))
 
-    current = _read_text(ROOT / ".env.local", optional=False)
+    current = _read_text()
     updated = _updated_text(current, values)
     # Reject malformed dotenv input before replacing a working configuration.
     if _parse(updated) != {**_parse(current), **values}:

@@ -1,6 +1,5 @@
 /rehearsals/
 /__pycache__/
-/tmp/
 .venv/
 .env
 .env.*

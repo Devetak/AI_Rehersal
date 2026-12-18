@@ -18,14 +18,19 @@
     dialog.showModal();
     save.disabled = true;
     try {
-      const {configuredKeys} = await request({action:'status'});
+      const {configuredKeys, busy, liveActive} = await request({action:'status'});
       for (const field of form.querySelectorAll('input[name]')) {
         field.placeholder = configuredKeys.includes(field.name) ? 'Configured' : 'Not set';
+      }
+      save.disabled = busy || liveActive;
+      if (save.disabled) {
+        error.hidden = false;
+        error.textContent = 'Busy. Reset to cancel.';
       }
     } catch (e) {
       error.hidden = false;
       error.textContent = e.message;
-    } finally { save.disabled = false; }
+    }
   });
   dialog.querySelector('[data-close-settings]').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
